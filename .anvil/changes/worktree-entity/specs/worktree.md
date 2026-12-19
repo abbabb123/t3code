@@ -17,7 +17,7 @@ updated: 2026-12-20
 
 > 核心改动只允许落在清理谓词、CLI 注册点与核心 HTTP 路由挂载点（`apps/server/src/server.ts` 仅新增 `extRpcRouteLayer` 的 import 一行和 `layerMakeRoutes` 注册一行）；核心 diff 不出现 worktree 业务规则与 bot / team 业务字样。
 >
-> 机器判据在 `gate.sh spec`、核心预算闸与批末复核。
+> 机器判据在 `hooks/commit-msg` 提交闸、`fork/sync.sh` 核心改动预算检查（≤5 文件 / ≤200 行）与独立复核 / 批末复核。
 
 ## 新增 · 功能点「查看 worktree 详情」
 
