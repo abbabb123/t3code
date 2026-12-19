@@ -1,0 +1,554 @@
+<!doctype html><html lang="zh-CN" data-theme="light"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="kit-src" content="overview.md#a31f1b51be38d92d84e821568ea1152d397dc5e7">
+<!-- agent 提示：本页是源 md「overview.md」的投影，md 才是唯一真源；要了解或修改内容请读那份 md，改了 md 必须重建本页。 -->
+<title>总方案 · T3 Code 自家 fork（worktree · bot · agent team）</title>
+<style>
+/* ============ html-output-kit · 统一 token 样式 v2.0 ============
+   唯一一份样式。所有产物内联它 → UI 天然统一。改一处，全会话产物一起变。
+   ─────────────────────────── 变更历史 ───────────────────────────
+   v1.1 ~ v1.8：见 SKILL.md / CHANGELOG。
+   v2.0（2026-10-16）—— AI-Native 现代化：
+     ① 双主题：默认深色（data-theme=dark 显式 / prefers-color-scheme 跟随），
+        data-theme=light 切回浅色；产品页右上角嵌"🌓 切换"小按钮，零 JS 走 :target 弹层。
+     ② 深色基底：#0A0E1A 基底 / 顶栏 #10141F / 卡片 #0F1422。
+     ③ 毛玻璃面板：.panel-glass 走 backdrop-filter:blur(14px) + 1px 描边 + 圆角 14。
+     ④ 4 级投影变量：--shadow-1/2/3/4（subtle/card/floating/drawer）。
+     ⑤ 卡片三态：.card（白底深色字 / 浅色主题）/ .card-dark（深色面板）/
+        .card-glass（毛玻璃）。
+     ⑥ 表格层次：浅彩表头 + 明显斑马纹 + 数字列 tabular-nums（已带）。
+     ⑦ 蓝青 accent：渐变 #185FA5 → #0F6E56 用作顶条 / 标题左侧色条 / 选中项高亮。
+     ⑧ 圆角统一 10→12；徽章/胶囊/输入保持 999。
+     ⑨ @media print 完整回退：投影全去、玻璃变纯色、深色基底切白。
+   前提：写作零门槛、写作时 token 零增量（仅产物本地 CSS 体积 +20~25KB，不进模型上下文）。
+   ================================================================ */
+*{box-sizing:border-box}
+:root{
+  /* === 默认浅色主题（产物内联此套，无需 data 属性即生效；荒 2026-10-17 拍板） === */
+  --fg:#1f2937;--bg:#f4f6fb;--muted:#64748b;--line:#e5e7eb;--soft:#f8fafc;
+  --wash:#ffffff;--row:#fcfdfe;--ink:#7AB6E5;
+  --brand:#185FA5;--brand-2:#0F6E56;
+  --brand-soft:rgba(24,95,165,.10);--brand-glow:rgba(24,95,165,.20);
+  --shadow-1:0 1px 2px rgba(15,23,42,.06);
+  --shadow-2:0 2px 8px rgba(15,23,42,.10);
+  --shadow-3:0 8px 24px rgba(15,23,42,.14);
+  --shadow-4:0 14px 36px rgba(15,23,42,.20);
+  --glass-bg:rgba(255,255,255,.85);  /* 浅色主题玻璃：白半透 */
+  --glass-bg-strong:rgba(255,255,255,.95);
+  --glass-bg-card:rgba(255,255,255,.70);
+  /* 字体栈（保留原 v1.x 体系） */
+  --font:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+/* 深色主题：data-theme=dark 显式触发；产物右上"🌓"切到它 */
+[data-theme="dark"]{
+  --fg:#E5E7EB;             /* 正文亮色文字 */
+  --bg:#0A0E1A;             /* 页面深色基底 */
+  --muted:#94A3B8;          /* 弱化文字 */
+  --line:#1F2937;           /* 分隔线 / 描边 */
+  --soft:#10141F;           /* 顶栏 / 卡片底（深色主题专用） */
+  --wash:#0F1422;           /* 内容卡 / 表格行底 */
+  --row:#131927;            /* 斑马纹偶数行 */
+  --ink:#F1F5F9;            /* 标题 / 强调亮字 */
+  --brand:#185FA5;          /* 主色：palette 蓝（与图表同源） */
+  --brand-2:#0F6E56;        /* accent：palette 青（顶条渐变终点） */
+  --brand-soft:rgba(24,95,165,.18);   /* 主色半透底 */
+  --brand-glow:rgba(24,95,165,.35);   /* 主色光晕 */
+  --glass-bg:rgba(15,20,34,.85);      /* 深色主题玻璃：深半透 */
+  --glass-bg-strong:rgba(15,20,34,.95);
+  --glass-bg-card:rgba(15,20,34,.55);
+  /* 4 级投影：subtle / card / floating / drawer */
+  --shadow-1:0 1px 2px rgba(0,0,0,.35);
+  --shadow-2:0 2px 8px rgba(0,0,0,.45);
+  --shadow-3:0 8px 24px rgba(0,0,0,.55);
+  --shadow-4:0 14px 36px rgba(0,0,0,.65);
+}
+/* 系统跟随（仅当用户没显式选过时） */
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme]){
+    --fg:#E5E7EB;--bg:#0A0E1A;--muted:#94A3B8;--line:#1F2937;--soft:#10141F;
+    --wash:#0F1422;--row:#131927;--ink:#F1F5F9;
+    --brand-soft:rgba(24,95,165,.18);--brand-glow:rgba(24,95,165,.35);
+    --shadow-1:0 1px 2px rgba(0,0,0,.35);
+    --shadow-2:0 2px 8px rgba(0,0,0,.45);
+    --shadow-3:0 8px 24px rgba(0,0,0,.55);
+    --shadow-4:0 14px 36px rgba(0,0,0,.65);
+  }
+}
+body{font-family:var(--font);max-width:1080px;margin:0 auto;padding:36px 24px 72px;
+  color:var(--fg);line-height:1.75;background:var(--bg);
+  -webkit-font-smoothing:antialiased;text-rendering:optimizeLegibility}
+/* 顶条：2px 蓝青渐变 —— 品牌感"vibe" */
+body::before{content:"";display:block;position:fixed;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,var(--brand) 0%,var(--brand-2) 100%);z-index:50}
+/* 标题层级：h1 立字 + 副基线；h2 起全部带左侧色条 */
+h1{font-size:24px;margin:0 0 8px;line-height:1.35;color:var(--ink);letter-spacing:-.01em}
+h2{font-size:16px;margin:30px 0 12px;padding:6px 0 6px 12px;color:var(--ink);
+  border-left:3px solid var(--brand);background:linear-gradient(90deg,var(--brand-soft) 0%,transparent 60%);
+  border-radius:0 6px 6px 0;font-weight:600}
+h3{font-size:14.5px;margin:20px 0 8px;color:var(--ink);font-weight:600}
+h4{font-size:13.5px;margin:14px 0 4px;color:var(--ink);font-weight:600}
+h5{font-size:13px;margin:12px 0 3px;color:var(--muted);font-weight:600}
+hr{border:none;border-top:1px solid var(--line);margin:24px 0}
+li{margin:6px 0}
+a{color:var(--brand);text-decoration:none}
+a:hover{text-decoration:underline;text-underline-offset:3px}
+/* 数字列等宽（表格 / 索引元信息 / 卡片数字） */
+.num,.irow .imeta,footer .use,table td.n,table th.n,.pvt,.pvt td{font-variant-numeric:tabular-nums}
+/* 徽章：胶囊 + 品牌色（v1.x 行为不变） */
+.badge{background:var(--brand);color:#fff;font-size:11.5px;padding:2px 10px;border-radius:99px;vertical-align:3px;letter-spacing:.02em}
+.sub{color:var(--muted);font-size:13px;margin:0 0 4px}
+/* 提示块（caliber）：琥珀三档 + 左侧色条 —— 一眼是"提示"（默认浅色版） */
+.caliber{background:linear-gradient(90deg,#FAEEDA 0%,transparent 100%);
+  border-left:3px solid #BA7517;padding:10px 14px;font-size:13px;
+  border-radius:0 10px 10px 0;margin:12px 0 8px;color:#633806}
+[data-theme="dark"] .caliber{background:linear-gradient(90deg,rgba(186,117,23,.10) 0%,transparent 100%);color:#FAC775}
+/* ====== 主题切换器（右上角 · 零 JS · 走 :target 弹层） ====== */
+.themesw{position:fixed;top:14px;right:14px;z-index:60;
+  display:inline-flex;align-items:center;gap:6px;padding:6px 12px;
+  background:var(--glass-bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  border:1px solid var(--line);border-radius:99px;font-size:12px;color:var(--ink);
+  cursor:pointer;box-shadow:var(--shadow-2);text-decoration:none}
+.themesw:hover{border-color:var(--brand);color:var(--brand)}
+/* 弹层（点 🌓 后显示两个选项） */
+.themepop{position:fixed;top:54px;right:14px;z-index:61;display:none;
+  background:var(--glass-bg-strong);backdrop-filter:blur(14px);
+  border:1px solid var(--line);border-radius:12px;padding:6px;min-width:160px;
+  box-shadow:var(--shadow-3);font-size:13px}
+#themesw:target .themepop{display:block}
+.themepop a{display:block;padding:7px 12px;border-radius:8px;color:var(--fg);text-decoration:none}
+.themepop a:hover{background:var(--brand-soft);color:var(--brand)}
+#themesw:target .themesw{opacity:0;pointer-events:none}
+/* TOC 锚点导航（长文档）：sticky + 玻璃感 */
+.toc{display:flex;gap:6px;flex-wrap:wrap;font-size:12.5px;margin:12px 0 6px;
+  position:sticky;top:0;z-index:7;background:var(--bg);padding:8px 0;
+  border-bottom:1px solid var(--line);backdrop-filter:blur(6px)}
+.toc a{border:1px solid var(--line);border-radius:99px;padding:3px 10px;text-decoration:none;
+  background:var(--soft);color:var(--muted)}
+.toc a:hover{border-color:var(--brand);color:var(--brand)}
+.tabs{display:flex;gap:8px;flex-wrap:wrap;margin:18px 0}
+.tab{border:1px solid var(--line);background:transparent;border-radius:10px;
+  padding:6px 14px;font-size:13px;cursor:pointer;color:var(--fg);font-family:inherit;
+  transition:all .12s}
+.tab:hover{border-color:var(--brand);color:var(--brand)}
+.tab.on{background:var(--brand);border-color:var(--brand);color:#fff;
+  box-shadow:var(--shadow-1)}
+/* 侧栏：玻璃容器 + 选中项色条 + 4 级投影 */
+body.navon{max-width:1340px}
+.shell{display:grid;grid-template-columns:212px minmax(0,1fr);gap:34px;align-items:start}
+.main{min-width:0}
+.side{position:sticky;top:24px;display:flex;flex-direction:column;gap:1px;
+  max-height:calc(100vh - 48px);overflow:auto;padding:10px 8px;
+  background:var(--soft);border:1px solid var(--line);border-radius:12px;
+  box-shadow:var(--shadow-2)}
+.shead{font-size:10.5px;letter-spacing:.14em;color:var(--muted);padding:0 6px 8px;
+  text-transform:uppercase}
+.sitem{display:block;width:100%;text-align:left;background:none;border:0;
+  border-left:2px solid transparent;margin-left:-2px;padding:6px 10px;
+  font:inherit;font-size:13px;line-height:1.45;color:var(--fg);cursor:pointer;
+  border-radius:0 8px 8px 0;transition:all .12s}
+.sitem:hover{color:var(--brand);background:var(--brand-soft)}
+.sitem.on{color:var(--brand);font-weight:600;border-left-color:var(--brand);background:var(--brand-soft)}
+.sitem.sx{padding-top:4px;padding-bottom:4px;font-size:12px;color:var(--muted)}
+.sitem.sx.on{color:var(--brand);font-weight:600}
+/* 窄屏：左上角悬浮按钮 + 抽屉（毛玻璃） */
+.navfab,.navdraw{display:none}
+.navfab{position:fixed;left:12px;top:14px;z-index:41;align-items:center;gap:7px;
+  max-width:min(240px,calc(100vw - 24px));padding:8px 14px;
+  border:1px solid var(--line);border-radius:99px;
+  background:var(--glass-bg);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  box-shadow:var(--shadow-2);font:inherit;font-size:13px;line-height:1;
+  color:var(--ink);cursor:pointer}
+.navfabi{font-size:14px;color:var(--brand);flex:0 0 auto}
+.navfabt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.navdraw{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.55)}
+.navdraw.on{display:block}
+.navpanel{position:absolute;left:12px;top:58px;width:min(330px,calc(100vw - 24px));
+  max-height:min(72vh,540px);overflow:auto;padding:8px;
+  background:var(--glass-bg-strong);backdrop-filter:blur(18px);
+  border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow-4)}
+.navdrawh{font-size:10.5px;letter-spacing:.14em;color:var(--muted);padding:6px 10px 7px;
+  text-transform:uppercase}
+.nitem{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;
+  padding:9px 10px;font:inherit;font-size:13.5px;line-height:1.45;color:var(--fg);cursor:pointer}
+.nitem:hover{background:var(--brand-soft);color:var(--brand)}
+.nitem.on{color:var(--brand);font-weight:600;background:var(--brand-soft)}
+.nitem:disabled{color:var(--line)}
+.nitem.sx{padding-top:5px;padding-bottom:5px;font-size:12.5px;color:var(--muted)}
+.nitem.sx.on{color:var(--brand);font-weight:600}
+.panel{display:none;scroll-margin-top:20px}.panel.on{display:block}
+.panel:focus{outline:none}
+.side .sitem{cursor:pointer}
+/* 表格：白卡底 + 浅彩表头 + 明显斑马纹 + 圆角 */
+.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;margin:12px 0;
+  border:1px solid var(--line);border-radius:12px;background:var(--wash);
+  box-shadow:var(--shadow-1)}
+table{width:100%;border-collapse:collapse;font-size:13.5px;margin:0}
+th,td{border:0;border-bottom:1px solid var(--line);padding:9px 12px;
+  text-align:left;vertical-align:top}
+th{background:var(--brand-soft);color:var(--ink);font-weight:600;white-space:nowrap;
+  border-bottom:2px solid var(--brand)}
+tbody tr{cursor:pointer;transition:background .12s}
+tbody tr:nth-child(even){background:var(--row)}
+tbody tr:hover{background:var(--brand-soft)}
+th:first-child,td:first-child{border-top-left-radius:12px}
+th:last-child,td:last-child{border-top-right-radius:12px}
+tbody tr:last-child td:first-child{border-bottom-left-radius:12px}
+tbody tr:last-child td:last-child{border-bottom-right-radius:12px}
+/* code：通用灰底（v1.4 升 v2.0：深色主题下跟毛玻璃协调） */
+code{background:rgba(24,95,165,.12);padding:1px 6px;border-radius:5px;
+  font-size:12.5px;font-family:var(--mono);color:var(--brand-2)}
+[data-theme="dark"] code{background:rgba(24,95,165,.12);color:#7AB6E5}
+/* 代码块（md 原生 ``` 围栏直通）：深色主题专属「终端感」配色 */
+pre.cb{margin:12px 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;
+  background:#0F1422;font:13px/1.62 var(--mono);overflow:auto;white-space:pre;
+  color:#E5E7EB;box-shadow:var(--shadow-2)}
+[data-theme="dark"] pre.cb{background:#0F1422;color:#7AB6E5;border-color:#1F2937}
+pre.cb code{background:none;padding:0;border:0;font:inherit;color:inherit}
+pre.cb::before{content:attr(data-lang);display:block;font-size:10.5px;
+  color:var(--muted);margin:0 0 10px;text-transform:uppercase;letter-spacing:.08em}
+/* 图片：圆角 12 + 描边 + 投影 */
+img{max-width:100%;height:auto;border-radius:12px;display:block;margin:12px 0;
+  border:1px solid var(--line);box-shadow:var(--shadow-1);background:var(--soft)}
+/* 折叠块：玻璃感容器 + 蓝条头 */
+details.fold{border:1px solid var(--line);border-radius:12px;margin:12px 0;
+  background:var(--soft);box-shadow:var(--shadow-1);overflow:hidden}
+details.fold>summary{cursor:pointer;padding:11px 14px;font-weight:600;
+  color:var(--ink);list-style:none;border-left:3px solid var(--brand)}
+details.fold>summary::-webkit-details-marker{display:none}
+details.fold>summary::before{content:"▸";color:var(--brand);margin-right:8px;
+  display:inline-block;transition:transform .15s}
+details.fold[open]>summary::before{content:"▾"}
+details.fold>div{padding:4px 14px 14px}
+/* pill：信号色六色 + 同源暗色版 */
+.pill{display:inline-block;font-size:11.5px;border-radius:99px;padding:2px 9px;
+  border:1px solid;white-space:nowrap;line-height:1.5}
+.pA{background:rgba(99,153,34,.12);color:#A3E0B5;border-color:rgba(99,153,34,.5)}
+.pB{background:rgba(24,95,165,.14);color:#7AB6E5;border-color:rgba(24,95,165,.5)}
+.pC{background:rgba(186,117,23,.14);color:rgba(186,117,23,.5);border-color:rgba(186,117,23,.5)}
+.pD{background:rgba(83,74,183,.14);color:#B0A8F0;border-color:rgba(83,74,183,.5)}
+[data-theme="dark"] .pA{background:rgba(99,153,34,.12);color:#A3E0B5;border-color:rgba(99,153,34,.5)}
+[data-theme="dark"] .pB{background:rgba(24,95,165,.14);color:#7AB6E5;border-color:rgba(24,95,165,.5)}
+[data-theme="dark"] .pC{background:rgba(186,117,23,.10);color:rgba(186,117,23,.5);border-color:rgba(186,117,23,.5)}
+[data-theme="dark"] .pD{background:rgba(83,74,183,.14);color:#B0A8F0;border-color:rgba(83,74,183,.5)}
+/* 搜索框：圆角 + focus 光晕 */
+.search{width:100%;max-width:320px;border:1px solid var(--line);border-radius:10px;
+  padding:7px 12px;font-size:13.5px;margin:8px 0 12px;font-family:inherit;
+  color:var(--fg);background:var(--soft);transition:all .12s}
+.search:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+/* 详情面板（详情选择后展开） */
+#detail{margin-top:14px;border:1px solid var(--line);border-radius:12px;
+  padding:14px 16px;font-size:13.5px;background:var(--soft);
+  min-height:80px;line-height:1.8;box-shadow:var(--shadow-1)}
+/* 卡片：基础 / 暗色 / 玻璃 三态 */
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:14px;margin:14px 0}
+.card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+  font-size:13.5px;background:var(--wash);box-shadow:var(--shadow-1);
+  transition:all .15s}
+.card:hover{transform:translateY(-1px);box-shadow:var(--shadow-2);border-color:var(--brand)}
+.card h4{margin:0 0 8px;font-size:14px;color:var(--ink)}
+.card-dark{background:var(--soft);border-color:var(--line);color:var(--fg)}
+.card-glass{background:var(--glass-bg-card);backdrop-filter:blur(14px);
+  -webkit-backdrop-filter:blur(14px);border-color:var(--line);color:var(--ink)}
+.card ul,.fcard ul{margin:4px 0;padding-left:18px}
+.card li,.fcard li{margin:2px 0}
+.fcard{border:1px solid var(--line);border-radius:12px;padding:14px 16px;
+  font-size:13.5px;background:var(--wash);box-shadow:var(--shadow-1)}
+.fcard.hide{display:none}
+/* 筛选条：圆角 + 选中态同 tab */
+.fbar{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}
+.fbtn{border:1px solid var(--line);background:var(--soft);border-radius:10px;
+  padding:6px 12px;font-size:12.5px;cursor:pointer;color:var(--fg);font-family:inherit;
+  transition:all .12s}
+.fbtn:hover{border-color:var(--brand);color:var(--brand)}
+.fbtn.on{background:var(--brand);border-color:var(--brand);color:#fff}
+/* 图表：白卡 + 圆角 + 投影；色板与 palette.py 同源（图表实际色由 build.py 注入） */
+.chart{border:1px solid var(--line);border-radius:12px;background:var(--wash);
+  max-width:100%;height:auto;display:block;margin:12px 0;box-shadow:var(--shadow-1)}
+/* SVG 图形（mindmap/architecture/gantt/timeline 等，无 .chart 类）同样随容器缩放，避免窄屏横向溢出 */
+svg{max-width:100%;height:auto}
+/* 双 SVG 切换：桌面版 / 紧凑版（≤640 切紧凑版，无 JS 仍可读；打印恒显桌面版） */
+.chart-d{display:block}.chart-m{display:none}
+.chart.compact .tk,.chart.compact .vl{font-size:13px}
+@media (max-width:640px){.chart-d{display:none}.chart-m{display:block}}
+.ax{stroke:var(--line);stroke-width:1}
+.gd{stroke:var(--line);stroke-width:1;opacity:.6}
+.tk{fill:var(--muted);font-size:11px}
+.vl{fill:var(--fg);font-size:11px}
+/* 透视：白卡 + 数字列对齐 */
+.pvt{font-variant-numeric:tabular-nums}
+.pvt td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.pvt tfoot td{font-weight:600;background:var(--brand-soft);color:var(--ink)}
+/* 分段器（图表筛选） */
+.seg{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0 4px}
+.seg button{border:1px solid var(--line);background:var(--soft);border-radius:8px;
+  padding:4px 12px;font-size:12.5px;cursor:pointer;color:var(--fg);font-family:inherit;
+  transition:all .12s}
+.seg button:hover{border-color:var(--brand);color:var(--brand)}
+.seg button.on{background:var(--brand);border-color:var(--brand);color:#fff}
+/* ===== 打印：全去装饰，切回白底纯文本 ===== */
+@media print{
+  :root,[data-theme="dark"]{--fg:#000;--bg:#fff;--muted:#555;--line:#999;--soft:#fff;--wash:#fff;--row:#fafafa;--ink:#000;--brand:#000;--brand-2:#000;--brand-soft:transparent;--brand-glow:transparent;--shadow-1:none;--shadow-2:none;--shadow-3:none;--shadow-4:none}
+  body{font-size:11.5pt;padding:0}
+  body::before{display:none}
+  .themesw,.themepop{display:none !important}
+  .shell{display:block}.side,.navfab,.navdraw,.tabs,.toc,.search,.fbar,.seg{display:none !important}
+  .panel{display:block !important;break-inside:avoid;page-break-inside:avoid}
+  .pvt,.tw,table{break-inside:auto}
+  thead{display:table-header-group}tr{break-inside:avoid}
+  .panel{break-before:page}#p0{break-before:auto}
+  a{color:#000;text-decoration:none}
+  .chart,.card,.card-glass,.card-dark{box-shadow:none;border:1px solid #ccc;background:#fff;backdrop-filter:none}
+  .chart-d{display:block !important}.chart-m{display:none !important}
+  pre.cb{background:#f6f8fa;color:#000;border:1px solid #ccc;box-shadow:none}
+  code{background:transparent;color:#000}
+  .toc{backdrop-filter:none}
+}
+/* 页脚：玻璃分隔 + 等宽用量 */
+footer{margin:36px 0 0;padding-top:14px;border-top:1px solid var(--line);
+  font-size:12.5px;color:var(--muted);display:flex;gap:6px 16px;flex-wrap:wrap;
+  justify-content:space-between;align-items:baseline}
+footer .use{font-variant-numeric:tabular-nums;white-space:normal;overflow-wrap:anywhere;color:var(--muted)}
+footer .back{white-space:nowrap}
+footer .back a{text-decoration:none;font-weight:600;color:var(--brand)}
+footer .back a:hover{text-decoration:underline}
+/* 索引列表：行间分隔 + hover 左色条 */
+.idx{margin:8px 0 4px;border-top:1px solid var(--line)}
+.irow{display:flex;gap:4px 12px;align-items:baseline;flex-wrap:wrap;padding:10px 8px 9px;
+  border-bottom:1px solid var(--line);border-left:3px solid transparent;
+  transition:all .12s}
+.irow:hover{background:var(--brand-soft);border-left-color:var(--brand)}
+.iname{font-size:15px;font-weight:600;text-decoration:none;color:var(--ink)}
+.iname:hover{text-decoration:underline;color:var(--brand)}
+.irow .sub{margin:0;flex:1 1 260px;min-width:0}
+.imeta{font-size:11.5px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.itag{font-size:11px;border-radius:99px;padding:1px 8px;border:1px solid var(--line);
+  background:var(--soft);color:var(--muted);white-space:nowrap}
+.itag.cur{background:rgba(186,117,23,.14);color:#BA7517;border-color:rgba(186,117,23,.5);
+  font-weight:600}
+.itag.bad{background:rgba(226,75,74,.14);color:#E24B4A;border-color:rgba(226,75,74,.5)}
+.idx .empty{color:var(--muted);font-size:13px;padding:10px 4px}
+/* ===== v2.1 组件补齐（callout/steps/stat/buttons/timeline/breadcrumb/quote）=====
+   设计语言借 shadcn：中性留白 + 克制投影 + 统一圆角；语义色仅用于 callout（不进图表）。 */
+:root{
+  --co-info:#185FA5;--co-info-bg:rgba(24,95,165,.08);
+  --co-ok:#0F6E56;--co-ok-bg:rgba(15,110,86,.08);
+  --co-warn:#B5750F;--co-warn-bg:rgba(186,117,23,.10);
+  --co-bad:#C0392B;--co-bad-bg:rgba(192,57,43,.08);
+}
+[data-theme="dark"]{
+  --co-info:#5BA3E0;--co-info-bg:rgba(24,95,165,.16);
+  --co-ok:#4FB39A;--co-ok-bg:rgba(15,110,86,.16);
+  --co-warn:#E0A93C;--co-warn-bg:rgba(186,117,23,.15);
+  --co-bad:#E5736B;--co-bad-bg:rgba(192,57,43,.15);
+}
+/* callout：左侧色条 + 浅底，4 语义变体 */
+.callout{display:flex;gap:12px;margin:16px 0;padding:12px 14px;border-radius:12px;
+  border:1px solid var(--line);border-left:4px solid var(--brand);background:var(--brand-soft)}
+.callout .co-ico{flex:0 0 auto;font-size:16px;line-height:1.7;color:var(--brand)}
+.callout .co-body{flex:1 1 auto;min-width:0}
+.callout .co-title{font-weight:600;margin:0 0 3px;color:var(--ink)}
+.callout .co-body p{margin:2px 0}
+.callout.info{border-left-color:var(--co-info);background:var(--co-info-bg)}
+.callout.info .co-ico{color:var(--co-info)}
+.callout.success{border-left-color:var(--co-ok);background:var(--co-ok-bg)}
+.callout.success .co-ico{color:var(--co-ok)}
+.callout.warn{border-left-color:var(--co-warn);background:var(--co-warn-bg)}
+.callout.warn .co-ico{color:var(--co-warn)}
+.callout.danger{border-left-color:var(--co-bad);background:var(--co-bad-bg)}
+.callout.danger .co-ico{color:var(--co-bad)}
+/* steps：自动编号圆点 + 竖向连接线 */
+ol.steps{list-style:none;counter-reset:s;margin:14px 0;padding:0}
+ol.steps>li{position:relative;padding:0 0 18px 34px;counter-increment:s}
+ol.steps>li:before{content:counter(s);position:absolute;left:0;top:0;width:24px;height:24px;
+  border-radius:50%;background:var(--brand);color:#fff;font-size:13px;font-weight:600;
+  display:flex;align-items:center;justify-content:center}
+ol.steps>li:after{content:"";position:absolute;left:11px;top:24px;bottom:0;width:2px;background:var(--line)}
+ol.steps>li:last-child:after{display:none}
+ol.steps>li .st-body{margin:0}
+/* stat：KPI 卡，大数字 + 标签 + 增减 */
+.stats{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
+.stat{flex:1 1 140px;min-width:140px;border:1px solid var(--line);border-radius:12px;
+  padding:14px 16px;background:var(--wash);box-shadow:var(--shadow-1)}
+.stat .st-val{font-size:26px;font-weight:700;color:var(--ink);font-variant-numeric:tabular-nums;line-height:1.1}
+.stat .st-lab{font-size:12.5px;color:var(--muted);margin-top:4px}
+.stat .st-delta{font-size:12px;margin-top:6px;font-weight:600}
+.st-delta.up{color:var(--co-ok)} .st-delta.down{color:var(--co-bad)} .st-delta.flat{color:var(--muted)}
+/* buttons：CTA，三种样式 */
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0}
+.btn{display:inline-flex;align-items:center;gap:6px;text-decoration:none;font-size:13.5px;
+  font-weight:600;padding:9px 16px;border-radius:10px;border:1px solid transparent;transition:all .12s}
+.btn:hover{text-decoration:none;transform:translateY(-1px);box-shadow:var(--shadow-2)}
+.btn.primary{background:var(--brand);color:#fff}
+.btn.ghost{border-color:var(--brand);color:var(--brand);background:transparent}
+.btn.soft{background:var(--brand-soft);color:var(--brand)}
+/* timeline：竖向时间线，节点色按 --c（palette 六色系轮转） */
+ol.timeline{list-style:none;margin:14px 0;padding:0}
+ol.timeline>li{position:relative;padding:0 0 18px 26px}
+ol.timeline>li:before{content:"";position:absolute;left:3px;top:4px;width:11px;height:11px;
+  border-radius:50%;background:var(--c,var(--brand));border:2px solid var(--bg);box-shadow:0 0 0 2px var(--c,var(--brand))}
+ol.timeline>li:after{content:"";position:absolute;left:8px;top:14px;bottom:0;width:2px;background:var(--line)}
+ol.timeline>li:last-child:after{display:none}
+.tl-time{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.tl-ev{font-size:14px;color:var(--fg);margin-top:1px}
+/* breadcrumb：层级路径 */
+.crumb{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:13px;color:var(--muted);margin:8px 0 14px}
+.crumb .sep{color:var(--line)}
+.crumb .cur{color:var(--ink);font-weight:600}
+/* blockquote：引用块（替代旧式加粗段落） */
+blockquote.quote{margin:14px 0;padding:10px 14px;border-left:3px solid var(--brand);
+  background:var(--brand-soft);border-radius:0 8px 8px 0;color:var(--fg)}
+blockquote.quote p{margin:2px 0}
+/* accordion：原生 <details>，免 JS 即可展开；进度条 / 徽标靠色系变量，双主题自适应 */
+.acc{margin:14px 0;display:flex;flex-direction:column;gap:8px}
+.acc-i{border:1px solid var(--line);border-radius:10px;background:var(--wash);box-shadow:var(--shadow-1);
+  overflow:hidden}
+.acc-i>summary{cursor:pointer;list-style:none;padding:11px 14px;font-weight:600;color:var(--ink);
+  display:flex;align-items:center;gap:8px;user-select:none}
+.acc-i>summary::-webkit-details-marker{display:none}
+.acc-i>summary:before{content:"▸";color:var(--brand);font-size:11px;transition:transform .15s}
+.acc-i[open]>summary:before{transform:rotate(90deg)}
+.acc-i>summary:hover{background:var(--brand-soft)}
+.acc-b{padding:0 14px 12px;color:var(--fg)}
+.acc-b p{margin:4px 0}
+.progress{margin:14px 0;display:flex;flex-direction:column;gap:10px}
+.pb{display:grid;grid-template-columns:96px 1fr 56px;align-items:center;gap:10px;color:var(--fg);font-size:13px}
+.pb-l{color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pb-track{height:9px;border-radius:99px;background:var(--line);overflow:hidden}
+.pb-track>i{display:block;height:100%;border-radius:99px;background:var(--c,var(--brand));min-width:2px}
+.pb-v{text-align:right;font-variant-numeric:tabular-nums;color:var(--muted)}
+.badges{margin:14px 0;display:flex;flex-wrap:wrap;gap:8px}
+.bdg{display:inline-flex;align-items:center;font-size:12px;font-weight:600;line-height:1.3;
+  padding:3px 11px;border-radius:99px;border:1px solid;white-space:nowrap}
+.bdg.info{color:var(--co-info);background:var(--co-info-bg);border-color:var(--co-info)}
+.bdg.success{color:var(--co-ok);background:var(--co-ok-bg);border-color:var(--co-ok)}
+.bdg.warn{color:var(--co-warn);background:var(--co-warn-bg);border-color:var(--co-warn)}
+.bdg.danger{color:var(--co-bad);background:var(--co-bad-bg);border-color:var(--co-bad)}
+.bdg.neutral{color:var(--muted);background:var(--soft);border-color:var(--line)}
+
+/* 窄屏：侧栏藏，浮钮 + 抽屉（玻璃） */
+@media (max-width:900px){
+  .shell{display:block}
+  .side{display:none}
+  .navfab{display:flex}
+  body{padding-top:64px}
+  .themesw{top:14px;right:12px}
+}
+/* 小屏 */
+@media (max-width:640px){
+  body{padding:64px 14px 56px}
+  h1{font-size:20px}
+  h2{font-size:15px}
+  h3{font-size:14px}
+  .grid{grid-template-columns:1fr}
+  table{font-size:12px}th,td{padding:6px 8px}
+  .tab,.sitem,.fbtn{font-size:12px;padding:6px 10px}
+  .navpanel{left:10px;right:10px;width:auto;top:54px}
+  footer{flex-direction:column;gap:2px}
+  .themesw{font-size:11px;padding:5px 10px}
+  .idx .irow{flex-direction:column;gap:2px}
+  .callout{padding:10px 12px;gap:8px}
+}
+/* 超窄屏：iPhone SE / 小手机（单列化、纵向堆叠，杜绝挤压溢出） */
+@media (max-width:480px){
+  h2{font-size:14.5px}
+  h3{font-size:13.5px}
+  .stat{flex:1 1 100%}
+  .pb{grid-template-columns:1fr;gap:4px}
+  .pb-l{font-size:12px}
+  .pb-v{text-align:left}
+  .themesw{font-size:10px;padding:4px 8px}
+  .btn{padding:8px 13px;font-size:13px}
+  .btns{gap:8px}
+}
+
+
+/* 表格交互层：点表头排序；无 JS 时与静态表完全一致（选择器全挂在 body.live 下） */
+body.live table.sort th{cursor:pointer;user-select:none}
+body.live table.sort th::after{content:"";display:inline-block;width:0;height:0;margin-left:5px;
+  border-left:4px solid transparent;border-right:4px solid transparent;opacity:.3;vertical-align:1px}
+body.live table.sort th[data-so="1"]::after{border-bottom:5px solid currentColor;opacity:.8}
+body.live table.sort th[data-so="-1"]::after{border-top:5px solid currentColor;opacity:.8}
+body.live table.sort tbody tr[hidden]{display:none}
+
+</style></head><body class="navon">
+<div class="shell"><nav class="side" aria-label="目录"><div class="shead">目录</div><button class="sitem on" onclick="jump(0)">1 要什么</button><button class="sitem" onclick="jump(1)">2 不做什么</button><button class="sitem" onclick="jump(2)">3 关键功能框架</button><button class="sitem" onclick="jump(3)">4 视觉 / 交互</button><button class="sitem" onclick="jump(4)">5 直出原型 · 实测结论</button><button class="sitem" onclick="jump(5)">6 逻辑 / 架构 / 技术</button><button class="sitem" onclick="jump(6)">7 关键决策</button><button class="sitem" onclick="jump(7)">8 里程碑</button><button class="sitem" onclick="jump(8)">9 风险与开口项</button><button class="sitem" onclick="jump(9)">10 变更记录</button></nav><div class="main"><h1>总方案 · T3 Code 自家 fork（worktree · bot · agent team）</h1>
+<p class="sub"></p>
+
+
+<div class="panel on" id="p0"><blockquote class="quote"><p><b>这份文件是项目的总方案 —— 大方面与关键细节都记在这里。</b><br><b>阶段一期间它是唯一载体</b>（<code>specs/</code> <code>changes/</code> 那时还没生成）；阶段二起细节被抽走，它退回「纲」，只留结论 ＋ 指向。所以<b>它先厚后薄</b>，别因为「该下沉」就写薄。<br><b>判据</b>：写在这里的每一行，几个月后回看仍然成立。会变的、某一次需求才要的 → 一律下沉。<br><b>单需求 spec 绝不写进来</b>（那是 <code>.anvil/changes/&lt;变更&gt;/</code>）。<br><b>章号即锚点</b>：下面十章<b>不重排、不新增顶级章</b> —— <code>SKILL.md</code> / <code>layout.md</code> 是按「第 6 章」指事的，章序一变那些指向就空转。补写老项目也归到对应章，不另起一套。<br><b>用图说话</b>：结构 / 关系 / 流程 / 分层 / 时序，<b>能画图就别堆长句</b>（围栏写在 md 里，不贴外部图片）。<br><b>细节真源指向</b>：原方案 → <code>&lt;reports/... 或 docs/...&gt;</code>；域真相 → <code>.anvil/specs/&lt;域&gt;/spec.md</code>；<b>架构基线（模块边界 / 契约）→ <code>.anvil/specs/&lt;域&gt;/design.md</code></b>；硬决策 → <code>.anvil/decisions/</code>（定义见 skill <code>references/layout.md</code>「判断规则」）。<br><b>两份同源</b>：本文件是<b>真源</b>（agent 读）；改完立即整份重建 <code>.anvil/overview.html</code>（给人看）。同目录、不带版本号。</p></blockquote><h2>1 要什么</h2><p><b>终态</b>：一份自家的 T3 Code fork —— 保留上游原生体验与机制，把 <b>worktree、bot、agent team</b> 三样做成一等公民，并且每次上游发稳定版都能低成本同步回来。给本人（owner）及其派出去的 bot、团队用。</p><p><b>成功长什么样</b>：</p><div class="grid"><div class="fcard" data-lv=""><h4>跟随上游不费力</h4><ul><li>上游发新 stable tag 后跑一次 <code>fork/sync.sh</code>，自家改动 rebase 到新 tag、过核心改动预算闸（核心 ≤5 文件 / ≤200 行）、推送；核心代码里不出现 bot / team 字样。</li></ul></div><div class="fcard" data-lv=""><h4>worktree 是一等公民</h4><ul><li>能独立建档、设父子、设归属、设保护位；受保护的 worktree，自动清理不会碰它。</li></ul></div><div class="fcard" data-lv=""><h4>bot 是一等公民</h4><ul><li>bot 有身份、自己的家目录、持久记忆、信箱；能被派消息、被唤醒、会回执；和它说话就是 T3 原生 thread。</li></ul></div><div class="fcard" data-lv=""><h4>agent team 随叫随到</h4><ul><li>项目里放几份角色 md（prompt / 工具子集 / 模型 / 权限），按项目、按次调用临时成队；无家目录、无跨次记忆；owner、bot、普通线程都能调。</li></ul></div></div></div><div class="panel on" id="p1"><h2>2 不做什么</h2><ol><li><b>不另造聊天 / 消息 / 事件 / 调度</b> —— 聊天用 T3 原生 thread，派活与事件用原生 <code>message.dispatch</code> / Orchestrator / EventSink。为什么：重造一套必然与上游分叉，直接违背跟随上游的目标。</li><li><b>不把角色与派活塞进 provider（opencode / Claude 等）里实现</b> —— 落在 T3 扩展层，跨 provider 一致。为什么：provider 内的自定义 agent 是进程内子代理，T3 对其只读，也拿不到 T3 的 worktree 隔离、回执与审批。</li><li><b>不把 agent team 做成常驻身份，不依附 bot</b> —— 不给它家目录、跨次记忆。为什么：持久身份是 bot 的事，team 只是一次性编队。</li><li><b>不搬 Orca 的外围</b>（connector / import / google-setup 等）—— 只搬 bot 与 worktree 的核心语义。为什么：与目标无关，搬进来就是核心负债。</li><li><b>不 merge upstream，只 rebase 到 stable tag</b> —— 为什么：merge 会积累长期合并债，核心 diff 预算无法维持（见决策 0001）。</li><li><b>不覆写上游自有文件（根 AGENTS.md 等）</b> —— 本项目约定和说明写进新增文件（扩展自有 AGENTS.md、<code>fork/</code> 文档）或模板约定的明确段落。为什么：上游文件是 rebase 基座，覆写就产生核心冲突。</li><li><b>P1–P3 不挂 T3 原生 MCP 工具</b> —— 先走 CLI + 扩展自有路由。为什么：挂载会新增对 <code>McpHttpServer</code> 等三个核心文件的改动，超预算；原生 MCP 挂载留作单点注册的后继项（属于「以后做」）。</li><li><b>不做 HTTP 入站口</b>（类似 Orca 的 <code>/inject</code>）—— 属于「以后做」，当前不需要。</li><li><b>P1–P3 不动 Web UI</b> —— 界面入口放 P4（属于「以后做」），P4 范围到阶段一·2 再拍板。</li></ol></div><div class="panel on" id="p2"><h2>3 关键功能框架</h2><pre class="cb"><code>┌──────────────────── 上游 T3 Code（跟随，不改自家逻辑） ─────────────────────┐
+│  Web / CLI · WebSocket RPC · MCP 工具面                                      │
+│  OrchestratorV2  ──►  EventSinkV2（事件回放 + 实时订阅）                     │
+│  thread · run · worktreePath · runtimeMode · message.dispatch                │
+└───────────▲───────────────────────────────────────────────────▲──────────────┘
+   唯一核心插入点：清理谓词加「受保护跳过」        公开读：EventSinkV2.stream
+   （storageCleanup，≤10 行）                      公开写：OrchestratorV2.dispatch
+┌───────────┴───────────────────────────────────────────────────┴──────────────┐
+│ 扩展层  packages/ext + apps/*/src/ext    独立库 stateDir/ext/ext.sqlite      │
+│  ① worktree 实体：独立 id · 路径 · 父子 · 归属 · 保护位                     │
+│  ② bot 身份：家目录 · 持久记忆 · 信箱 · 唤醒 · 回执 · 业主闸门               │
+│  ③ agent team：角色定义 md（一次一队）──► 起临时 thread 干活                │
+└──────────────────────────────────────────────────────────────────────────────┘
+            ▲                         ▲                         ▲
+     你（owner）                    bot                   普通 thread   ← 统一调用入口</code></pre><div class="grid"><div class="fcard" data-lv=""><h4>跟随上游的 fork 骨架</h4><ul><li><code>main</code> 镜像上游只快进；<code>fork/main</code> 上自家提交全部 rebase 在官方最新 stable tag 上；<code>fork/sync.sh</code> 一条命令同步并跑核心改动预算闸；<code>fork/core-touches.md</code> 记录已核实的核心触点。<b>边界</b>：自家代码只在白名单路径（<code>packages/ext/</code>、<code>apps/*/src/ext/</code>、<code>fork/</code>、<code>.anvil/</code>、<code>tools/</code>、<code>hooks/</code>、<code>DESIGN.md</code>），核心只做通用小改（见决策 0001、0005）。</li></ul></div><div class="fcard" data-lv=""><h4>worktree 一等公民</h4><ul><li>独立实体（id、路径、项目、父子、归属、保护位）＋ 独立命令组 list / show / create / set / rm / ps；清理保护接进核心清理谓词。<b>边界</b>：不替换原生 <code>thread.worktreePath</code>，thread 与 worktree 是引用关系。</li></ul></div><div class="fcard" data-lv=""><h4>bot 一等公民</h4><ul><li>身份与配置、自己的家目录（持久记忆）、信箱（消息类型、回复、状态）、唤醒与回执（走原生派消息与 run 事件）、写操作闸门（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区先入审批队列）。<b>边界</b>：bot 的聊天界面就是原生 thread，不另造会话；记忆是它自己的文件，不进核心库。</li></ul></div><div class="fcard" data-lv=""><h4>agent team</h4><ul><li>角色定义 md（name / description / prompt / 工具子集 / 模型 / 权限模式）放在项目里；一次调用 = 一个临时编队：建任务板、按角色起临时 thread、收 worker 回执、失败升级回调用方；调用方统一为 owner / bot / 普通 thread；成员默认普通 thread，可选 bot。<b>边界</b>：无家目录、无跨次记忆（用完即散）；与 bot 解耦，唯一接触点是「成员可选 bot」。</li></ul></div><div class="fcard" data-lv=""><h4>扩展底座</h4><ul><li><code>packages/ext</code>（domain ← store ← server ← web/cli 单向依赖）＋ <code>apps/server/src/ext</code> 薄接线（启动注册扩展 host）＋ CLI 子命令 ＋ 扩展自有 RPC 路由；数据放独立库 <code>stateDir/ext/ext.sqlite</code>，不进核心迁移链。<b>边界</b>：只经核心公开服务与事件对接，不改核心表结构（见决策 0002）。</li></ul></div></div></div><div class="panel on" id="p3"><h2>4 视觉 / 交互</h2><p><b>基调</b>：P1–P3 没有界面改动；Web 界面的新增入口全部在 P4，且全部在上游 T3 现有框架内做（沿用上游布局、主题、组件库），不另立设计体系。</p><div class="grid"><div class="fcard" data-lv=""><h4>形态 / 布局</h4><ul><li><b>布局与信息层级参考 Orca</b>（左侧栏按分区承载 Bot / Agents 列表 / 任务导航，主内容区是当前 thread，右侧栏放详情，抽屉 / dock 承载看板与终端）；<b>视觉语言（配色 / 字体 / 圆角 / 动效）与组件库沿用上游 T3</b>，不另立设计体系；P4 在左侧栏加三个分区——工作区（worktree 列表 + 保护位标记）、Bot（列表 + 状态）、团队调用（一次性调用入口），现有 thread 页加 bot / worktree 标记，不新增顶级路由；细表在 <code>DESIGN.md</code> 第 4 节</li></ul></div><div class="fcard" data-lv=""><h4>设计语言</h4><ul><li>沿用上游主题与 shadcn/ui 变量体系（亮暗两套、圆角、字体、间距、动效档位全部照上游），<b>不新增品牌色</b>；色值与设计值不在此重复，见 <code>DESIGN.md</code> 第 1–3 节</li></ul></div><div class="fcard" data-lv=""><h4>关键交互原则</h4><ul></ul></div></div><ol><li>新增能力只从侧栏三个分区进入，不新增顶级路由：点侧栏分区即看到对应列表（端到端可测：进入首页 → 侧栏可见三个分区 → 点击即出列表）</li><li>破坏性动作先审批：合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区点击后先入审批队列，审批前可撤回（端到端可测：点击 → 出现待审批项 → 撤回后列表回到原状）</li><li>操作失败就地报错、保留输入，不整页跳转（端到端可测：触发失败 → 同屏出现错误文案 → 输入未丢）</li><li>键盘可达：新增条目可 Tab 聚焦、Enter 触发、Esc 关闭浮层、焦点可见（端到端可测：只按 Tab/Enter/Esc 完成一次打开与关闭）</li><li>亮暗两套主题与上游一致，不引入第二套视觉规范（端到端可测：切主题后新增区域无孤立色值）</li></ol><div class="grid"><div class="fcard" data-lv=""><h4>UI 组件库</h4><ul><li>shadcn/ui（沿用上游 <code>base-mira</code> / zinc / lucide 配置；详见根 <code>DESIGN.md</code> 第 6、8 节）</li></ul></div><div class="fcard" data-lv=""><h4>定稿指向</h4><ul><li>根 <code>DESIGN.md</code>（第 1–3 节色板 / 字体 / 设计值，第 4–5 节布局与交互契约，第 6、8 节组件白名单与清单）</li></ul></div></div></div><div class="panel on" id="p4"><h2>5 直出原型 · 实测结论</h2><ul><li>跑通：worktree 最小实体落 ext.sqlite、核心清理保护位生效、核心改动预算守住（证据见下条）<ul><li><b>worktree 最小实体落库</b>：<code>t3 ext worktree add / protect / unprotect / list / rm</code> 读写 <code>&lt;stateDir&gt;/ext/ext.sqlite</code>，并在 protect / unprotect / rm 时同步重写保护清单 <code>&lt;stateDir&gt;/ext/protected-worktrees.txt</code>（CLI 冒烟实测 <code>/tmp/t3proto/base</code>：add→protect→list→unprotect 输出正常，<code>ext.sqlite</code> 生成；见 <code>packages/ext/src/store/sqlite.ts</code>、<code>apps/server/src/ext/cli.ts</code>）。</li><li><b>核心清理保护位生效</b>：清单内的 worktree，存储自动清理跳过并报 <code>Protected</code>；从清单移除后同一清理服务下一轮直接清理（实测 <code>vp test run apps/server/src/storageCleanup.test.ts -t "extension protection manifest"</code>：1 passed / 175 skipped；新增测试 “keeps a worktree listed in the extension protection manifest”）。</li><li><b>核心改动预算守住</b>：按决策 0001 + 0005 的白名单（含 <code>hooks/</code> 这个 fork 自带提交闸），核心触点 3 个文件 / 33 行：<code>storageCleanup.ts</code>（+10）、<code>storageCleanup.test.ts</code>（+18，新增 1 条保护清单测试）、<code>binCli.ts</code>（+5，ext 子命令注册）；其余 400+ 行全在 <code>packages/ext/</code>、<code>apps/server/src/ext/</code> 白名单内（<code>git show --stat 91cd749ce8</code>）。</li></ul></li><li>推翻：packages/ext 不能独立承载 effect CLI；核心清理保护位不能在外层提前 return（证据见下条）<ul><li><b>「packages/ext 可独立承载 effect CLI 命令」被推翻</b>：<code>packages/ext</code> 不是 workspace 包，直接 import <code>effect</code> 解析失败 → CLI 命令树放到白名单 <code>apps/server/src/ext/cli.ts</code> 做薄接线，领域模型与存储仍留在 <code>packages/ext</code>（不改安装依赖）。</li><li><b>「核心清理里在外层提前 return 保护」被推翻</b>：外层提前返回会丢失 <code>cleanWorktrees</code> 的 <code>{waiting, kept}</code> 返回值，清理运行时报错 → 保护判断必须放进内层 <code>Effect.gen</code> 中走 <code>keep("protected")</code>。</li></ul></li><li>待验：扩展自有 RPC 路由挂真实 server；定向类型检查（证据见下条）<ul><li><b>扩展自有 RPC 路由与真实 server 启动</b>：<code>apps/server/src/ext/server.ts</code> 及 server 启动注册尚未落，起真实 server 调扩展接口这条端到端还没跑（当前由 CLI + 真实清理测试覆盖底座）。</li><li><b>定向类型检查</b>：根 <code>vp run check</code> 因 marketing 未装 astro 失败，<code>effect-tsgo</code> 缺平台二进制 <code>@effect/tsgo-linux-x64</code> 未跑通；当前以 vitest 运行与 CLI 冒烟为实测证据。</li></ul></li></ul></div><div class="panel on" id="p5"><h2>6 逻辑 / 架构 / 技术</h2><p><b>技术选型</b>（每行<b>必带版本</b> —— 没写版本号 = 没写完）</p><div class="tw"><table class="sort"><thead><tr><th scope="col">层</th><th scope="col">选了什么</th><th scope="col">为什么</th></tr></thead><tbody><tr><td>前端</td><td><code>React @19.3.0</code> + <code>Vite @8.4.0</code>（vite-plus-core） + <code>Tailwind CSS @4.3.3</code></td><td>沿用上游 <code>apps/web</code> 栈，不引第二套构建 / 样式体系；P1–P3 不动前端</td></tr><tr><td>前端 UI 组件库</td><td><code>shadcn/ui</code>（<code>@shadcn/lint @0.1.5</code>；上游 <code>components.json</code>：style <code>base-mira</code> · baseColor zinc · 图标 lucide）</td><td>上游已在用；新增组件只放 <code>apps/web/src/ext/</code>，不引第二套组件库</td></tr><tr><td>后端</td><td><code>TypeScript @6.0.3</code> + Node @22.16+ + <code>Effect @4.2.0</code>（<code>@effect/platform-node</code>、<code>@effect/cli</code> 同上游版本）</td><td>沿用上游服务端运行时与 Effect 服务模型，不引第二套框架</td></tr><tr><td>数据库</td><td>核心主库沿用上游 SQLite @v0.1.17；扩展库用 Node 内置 <code>node:sqlite @22.16+</code>（<code>stateDir/ext/ext.sqlite</code>）</td><td>与上游同栈、零新增依赖；扩展自有 schema 不进核心迁移链</td></tr><tr><td>构建 / 部署</td><td><code>pnpm @12.26.0</code> + <code>Vite @8.4.0</code> + <code>vitest</code>（<code>vite-plus @1.9.0</code>）</td><td>沿用上游 workspace 与测试工具链；不新增构建系统</td></tr><tr><td>第三方服务</td><td>不适用</td><td>不接入外部 SaaS / 云服务；全部能力跑在本机 T3 server 与本地文件</td></tr></tbody></table></div><p><b>关键数据实体</b>（只写名字 ＋ 一句职责；字段与关系在 <code>design.md</code>）</p><div class="tw"><table class="sort"><thead><tr><th scope="col">实体</th><th scope="col">一句话职责</th></tr></thead><tbody><tr><td>Worktree</td><td>worktree 实体：独立 id、路径、所属项目、父子关系、归属与保护位</td></tr><tr><td>Bot</td><td>bot 持久身份：配置、自己的家目录与持久记忆归属</td></tr><tr><td>Bot 信箱消息</td><td>bot 收发的消息与状态（待处理 / 已回复 / 已归档），关联原生 thread</td></tr><tr><td>审批项</td><td>写操作闸门的待审批记录（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区）</td></tr><tr><td>Team 角色定义</td><td>项目内的一份角色 md（name / description / prompt / 工具子集 / 模型 / 权限模式）</td></tr><tr><td>Team 调用</td><td>一次临时编队：任务板、成员临时 thread、worker 回执与终态</td></tr></tbody></table></div><p><b>对外接口清单</b>（名词级：有哪几个口子 ＋ 一句用途；<b>契约细节在 <code>design.md</code></b>）</p><div class="tw"><table class="sort"><thead><tr><th scope="col">口子</th><th scope="col">一句话用途</th><th scope="col">契约详见</th></tr></thead><tbody><tr><td><code>t3 ext worktree / bot / team</code> CLI 命令组</td><td>owner 与脚本管理三类能力的命令行入口，经 <code>binCli</code> 单点注册</td><td>阶段二认域后落 <code>.anvil/specs/&lt;域&gt;/design.md</code></td></tr><tr><td>扩展自有 RPC 路由</td><td>客户端与 Web 调扩展能力的 RPC 入口，经 <code>ext-host</code> 单点注册</td><td>阶段二认域后落 <code>.anvil/specs/&lt;域&gt;/design.md</code></td></tr><tr><td>核心清理保护位</td><td>核心清理谓词读扩展保护清单，跳过受保护 worktree</td><td>阶段二认域后落 <code>.anvil/specs/&lt;域&gt;/design.md</code></td></tr><tr><td><code>EventSinkV2.stream</code></td><td>扩展只读订阅原生 thread / run 事件，用于唤醒与回执</td><td>阶段二认域后落 <code>.anvil/specs/&lt;域&gt;/design.md</code></td></tr><tr><td><code>OrchestratorV2.dispatch</code></td><td>扩展派消息、起临时 thread、传工具覆盖等原生写入口</td><td>阶段二认域后落 <code>.anvil/specs/&lt;域&gt;/design.md</code></td></tr></tbody></table></div><blockquote class="quote"><p><b>改这张表 = 改架构</b> —— 同批必须更新该域 <code>design.md</code> 模块表；只有这里改了、<code>design.md</code> 没动，就是架构静默漂移（本文件不拦提交，靠验收节点对账）。</p></blockquote><p><b>模块边界草图</b>（5–9 个模块名 ＋ 一句职责；细表与接口签名在 <code>design.md</code>）</p><div class="tw"><table class="sort"><thead><tr><th scope="col">模块</th><th scope="col">一句话职责</th></tr></thead><tbody><tr><td><code>worktree</code></td><td>worktree 业务域：实体管理、父子 / 归属 / 保护位与清理保护语义；内部按 domain → store → service 单向分层</td></tr><tr><td><code>bot</code></td><td>bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层</td></tr><tr><td><code>team</code></td><td>team 业务域：角色 md 解析、一次性编队、任务板、worker 回执与失败升级；内部同向分层</td></tr><tr><td><code>ext-store</code></td><td>扩展库基础件：<code>ext.sqlite</code> 连接、建表、事务与受保护清单同步，不承载业务语义</td></tr><tr><td><code>ext-host</code></td><td>扩展启动与生命周期：打开独立库、注册扩展 RPC 路由与 CLI 入口</td></tr><tr><td><code>core-bridge</code></td><td>只经核心公开面（<code>EventSinkV2.stream</code> / <code>OrchestratorV2.dispatch</code>）对接的适配层，隔离核心类型</td></tr><tr><td><code>ext-cli</code></td><td>CLI 命令树薄接线（<code>apps/server/src/ext/</code>），不承载业务逻辑</td></tr><tr><td><code>ext-web</code></td><td>P4 前端入口（侧栏三分区与 thread 标记，<code>apps/web/src/ext/</code>），只走 RPC</td></tr></tbody></table></div><p><b>保护位数据流</b>：<code>ext.sqlite</code> 是保护位唯一真源；每次 <code>protect / unprotect / rm</code> 后由 <code>ext-store</code> 原子重写派生清单 <code>&lt;stateDir&gt;/ext/protected-worktrees.txt</code>，核心清理只读该清单、不回写；清单缺失或为空等价于无保护，行为与上游一致。</p></div><div class="panel on" id="p6"><h2>7 关键决策</h2><blockquote class="quote"><p><b>改这一章 = 改决策</b> —— 同批必须有 <code>decisions/</code> 的对应记录（这里只写结论一行，论据在那）；只改这里、ADR 没动 = 决策没留痕（本文件不拦提交，靠验收节点对账）。</p></blockquote><div class="tw"><table class="sort"><thead><tr><th scope="col">决策</th><th scope="col">选择</th><th scope="col">为什么</th><th scope="col">放弃了什么</th></tr></thead><tbody><tr><td>跟随上游的方式（0001）</td><td><code>main</code> 镜像上游；<code>fork/main</code> 单提交 rebase 到最新 stable tag；核心改动 ≤5 文件 / ≤200 行</td><td>冲突债最小、自家 diff 永远只有一层可审可回滚</td><td>放弃 merge upstream、直接改核心不设预算、跟 nightly、核心写 bot / team 分支（见 <code>decisions/0001-fork-track-upstream-and-core-budget.md</code>）</td></tr><tr><td>扩展数据与边界（0002）</td><td>扩展独立成包、独立库 <code>stateDir/ext/ext.sqlite</code>，只走核心公开面，核心只留清理保护位</td><td>避开核心迁移编号与 schema 冲突，跟版不改核心</td><td>放弃改核心 schema、靠共享 worktree 规则绕开保护位、provider 插件、直写核心库（见 <code>decisions/0002-extension-package-and-independent-store.md</code>）</td></tr><tr><td>扩展代码怎么组织（0003）</td><td>按业务域垂直切：<code>worktree</code> / <code>bot</code> / <code>team</code> 各含 domain → store → service；公共底座 <code>ext-store</code> / <code>ext-host</code> / <code>core-bridge</code> / <code>ext-cli</code> / <code>ext-web</code></td><td>单域改动集中、接口面窄、加能力不扩散；公共底座只做技术件</td><td>放弃按技术层横切（domain / store / server 各一层）：每加一个能力要同时改四处、扩散面大（见 <code>decisions/0003-ext-vertical-modules.md</code>）</td></tr><tr><td>技术栈（0004）</td><td>原有的一律复用上游：Node @22.16+、<code>Effect @4.2.0</code>、<code>pnpm @12.26.0</code>、<code>Vite @8.4.0</code>；新增存储用 Node 内置 <code>node:sqlite</code></td><td>与上游同栈、零新增依赖，跟随上游不用维护第二套工具链</td><td>放弃引入 ORM、第二套 Web 框架或独立数据库服务：多一套依赖与迁移体系，跟版冲突与运维成本都上升（见 <code>decisions/0004-reuse-upstream-stack.md</code>）</td></tr><tr><td>fork 自带工具计哪里（0005）</td><td><code>hooks/</code> 纳入自家白名单，不计核心改动预算；核心预算只算上游原有文件</td><td><code>hooks/commit-msg</code> 是本 fork 自带的提交闸（672 行），不是核心业务代码；不纳白名单会让预算闸把自家工具算成核心、每次误报超支</td><td>放弃把 hooks 算核心（会让核心预算恒超 200 行、闸失效）；放弃把提交闸移出仓库（失去团队统一入口与自包含，见 <code>decisions/0005-hooks-are-fork-tooling.md</code>）</td></tr></tbody></table></div></div><div class="panel on" id="p7"><h2>8 里程碑</h2><div class="tw"><table class="sort"><thead><tr><th scope="col">期</th><th scope="col">终点（做到什么算这期完了）</th><th scope="col">状态</th></tr></thead><tbody><tr><td>P1</td><td>fork 同步链路可用：<code>fork/sync.sh</code> 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理</td><td>进行中（原型已跑通 CLI + 清理保护位；RPC 路由与真实 server 端到端待补）</td></tr><tr><td>P2</td><td>bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列</td><td>未开始</td></tr><tr><td>P3</td><td>agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方</td><td>未开始</td></tr><tr><td>P4</td><td>Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用</td><td>未开始</td></tr></tbody></table></div></div><div class="panel on" id="p8"><h2>9 风险与开口项</h2><div class="tw"><table class="sort"><thead><tr><th scope="col">类型</th><th scope="col">内容</th><th scope="col">处置</th></tr></thead><tbody><tr><td>风险</td><td>上游 stable tag 更新触碰到核心触点，rebase 产生冲突</td><td><code>fork/sync.sh</code> 每次同步跑 range-diff 与核心预算闸；核心改动先登记 <code>fork/core-touches.md</code>，超预算即停手重议</td></tr><tr><td>风险</td><td>扩展 RPC 路由、CLI 注册点仍会碰核心文件</td><td>只在预算内单点注册、不写业务；超过 ≤5 文件 / ≤200 行即停下改用公开面</td></tr><tr><td>风险</td><td>云主机 <code>effect-tsgo</code> 缺平台二进制，类型检查未跑通</td><td>不静音绕过；当前以真实测试覆盖并记入第 5 章「待验」，写码前在可跑通环境补跑</td></tr><tr><td>风险</td><td>云主机沙箱不长期保留、且无 GitHub 凭据</td><td>改完立即本地提交，导出补丁回 mini <code>git am</code> 后推送 <code>fork/main</code></td></tr><tr><td>风险</td><td>扩展自有 RPC 路由挂真实 server 的端到端还没验</td><td>P1 认域后作为首个垂直切片补齐并做真实 server 冒烟</td></tr><tr><td>开口项</td><td>P1–P3 是否挂 T3 原生 MCP 工具</td><td>暂不挂（会多改 3 个核心文件、超预算）；留作后继单点注册能力，单独评估</td></tr><tr><td>开口项</td><td>P4 界面的具体范围（侧栏分区内的字段与 thread 标记细表）</td><td>阶段二认域时按 <code>DESIGN.md</code> 第 4、5 节展开，不在阶段一细化</td></tr><tr><td>开口项</td><td>类型检查工具链补齐方式（修 linux 平台二进制 / 换检查入口）</td><td>阶段二写码前定，当前不阻塞认域</td></tr></tbody></table></div><p><b>对既有判据与文件的影响</b></p><ul><li>核心测试 <code>storageCleanup.test.ts</code> 原有 175 条不动，新增 1 条（+18 行）；保护清单缺失或为空时清理行为与上游一致。</li><li>核心 <code>storageCleanup.ts</code> 只在 keep 链插 1 处（+10 行），<code>binCli.ts</code> 只插 ext 子命令注册（+5 行），不改原有流程。</li><li>白名单补 <code>hooks/</code>（决策 0005）：<code>hooks/commit-msg</code> 是 fork 自带提交闸，不再计核心预算；上游 <code>v0.1.17</code> 没有 <code>hooks/</code> 目录，无覆盖冲突。</li><li>根 <code>AGENTS.md</code> 与上游文档不改；新增规范只在 <code>packages/ext/AGENTS.md</code>、<code>fork/README.md</code>。</li><li>云主机 <code>pnpm install</code> 会改 <code>pnpm-lock.yaml</code>，按规范不提交（记在 <code>packages/ext/AGENTS.md</code>）。</li></ul><p><b>解决程度</b></p><div class="tw"><table class="sort"><thead><tr><th scope="col">要求</th><th scope="col">程度</th><th scope="col">说明</th></tr></thead><tbody><tr><td>跟随上游骨架与核心预算</td><td>完整</td><td><code>fork/sync.sh</code> + <code>fork/core-touches.md</code> + 决策 0001/0005，白名单含 <code>hooks/</code> 后核心 3 文件 / 33 行；待上游发新 tag 时实跑 rebase</td></tr><tr><td>worktree 一等公民</td><td>部分</td><td>CLI + ext.sqlite 最小实体 + 清理保护位已实测；扩展 RPC 路由、真实 server 启动端到端待 P1 首卡补齐</td></tr><tr><td>bot 一等公民</td><td>只给可见性</td><td>身份 / 家目录 / 信箱 / 唤醒回执 / 审批闸门的实体与接口已定，阶段二落规格与实现</td></tr><tr><td>agent team</td><td>只给可见性</td><td>角色 md / 临时编队 / 任务板 / 回执升级的实体与接口已定，阶段二落规格与实现</td></tr><tr><td>Web 入口（P4）</td><td>只给可见性</td><td><code>DESIGN.md</code> 已定布局与组件约束，界面未实现</td></tr></tbody></table></div><p><b>砍到不能再砍</b></p><div class="tw"><table class="sort"><thead><tr><th scope="col">保留项</th><th scope="col">不写它，多久静默出一次错</th></tr></thead><tbody><tr><td>worktree 清理保护位</td><td>下次自动清理就误删受保护 worktree</td></tr><tr><td>独立 <code>ext.sqlite</code> + 白名单预算闸</td><td>每次跟上游 rebase 都会在迁移编号与核心改动上冲突；超预算无人拦</td></tr><tr><td>保护位真源与派生清单约定</td><td>两处表示漂移后，清理误删或保护失效</td></tr><tr><td>白名单含 <code>hooks/</code>（决策 0005）</td><td>每次同步预算闸都误报 4 文件 / 705 行，闸失效</td></tr><tr><td>审批队列</td><td>bot 第一次执行破坏性写操作就无闸门直接生效</td></tr><tr><td>角色 md + 临时编队回执</td><td>team 退化成一次性拼 thread，失败无人升级</td></tr><tr><td>5 条关键交互原则 + <code>DESIGN.md</code></td><td>P4 界面各自造风格，验收无统一基准</td></tr></tbody></table></div></div><div class="panel on" id="p9"><h2>10 变更记录</h2><ul><li>r1 2026-12-19 初版（阶段一·1 核心需求落盘）</li><li>r2 2026-12-19 阶段一定稿（UI 基线沿用上游 + 布局参考 Orca；原型实测结论；技术栈与模块边界定稿；决策 0003/0004）</li><li>r3 2026-12-19 阶段一出口修订（清理模板残留与 DESIGN 值重复；白名单补 <code>hooks/</code> 并记决策 0005；核心预算改为实测 3 文件 / 33 行；补保护位数据流、既有影响、解决程度与砍到不能再砍）</li></ul></div>
+<footer><span></span></footer>
+<span id="themesw"><a class="themesw" href="#themesw" aria-label="切换主题">🌓 主题</a><div class="themepop" role="menu"><a href="#" data-kit-theme="light">☀ 浅色</a><a href="#" data-kit-theme="dark">🌙 深色</a><a href="#" data-kit-theme="auto">⚙ 跟随系统</a></div></span></div></div>
+<button class="navfab" aria-label="展开目录" aria-expanded="false" onclick="navt()"><span class="navfabi" aria-hidden="true">☰</span><span class="navfabt">1 要什么</span></button><div class="navdraw" onclick="if(event.target===this)navt(0)"><div class="navpanel" role="menu"><div class="navdrawh">目录</div><button class="nitem on" onclick="jump(0)">1 要什么</button><button class="nitem" onclick="jump(1)">2 不做什么</button><button class="nitem" onclick="jump(2)">3 关键功能框架</button><button class="nitem" onclick="jump(3)">4 视觉 / 交互</button><button class="nitem" onclick="jump(4)">5 直出原型 · 实测结论</button><button class="nitem" onclick="jump(5)">6 逻辑 / 架构 / 技术</button><button class="nitem" onclick="jump(6)">7 关键决策</button><button class="nitem" onclick="jump(7)">8 里程碑</button><button class="nitem" onclick="jump(8)">9 风险与开口项</button><button class="nitem" onclick="jump(9)">10 变更记录</button></div></div>
+<script>
+
+(function(){
+document.body.classList.add('live');
+var CLEAN=/[,%\s\u00a5\u0024\u20ac\u5143]/g;
+Array.prototype.slice.call(document.querySelectorAll('table.sort')).forEach(function(tb){
+  var body=tb.tBodies[0],ths=Array.prototype.slice.call(tb.querySelectorAll('thead th'));
+  if(!body||!ths.length)return;
+  var rows=Array.prototype.slice.call(body.rows);
+  rows.forEach(function(r,i){r.setAttribute('data-oi',i);});
+  var isNum=ths.map(function(_,i){
+    if(!rows.length)return false;
+    return rows.every(function(r){
+      var c=r.cells[i];if(!c)return false;
+      var v=(c.textContent||'').replace(CLEAN,'');
+      return v!==''&&/^-?\d+(\.\d+)?$/.test(v);
+    });
+  });
+  ths.forEach(function(th,i){
+    th.setAttribute('title','点击按此列排序');th.setAttribute('role','button');
+    th.addEventListener('click',function(){
+      var cur=th.getAttribute('data-so')||'0';
+      var next=cur==='0'?'1':(cur==='1'?'-1':'0');
+      ths.forEach(function(o){o.removeAttribute('data-so');});
+      if(next!=='0')th.setAttribute('data-so',next);
+      var m=next==='0'?0:(next==='1'?1:-1);
+      rows.slice().sort(function(a,b){
+        if(m===0)return (+a.getAttribute('data-oi'))-(+b.getAttribute('data-oi'));
+        var ca=a.cells[i],cb=b.cells[i];
+        var x=ca?(ca.textContent||''):'',y=cb?(cb.textContent||''):'',r;
+        if(isNum[i]){r=parseFloat(x.replace(CLEAN,''))-parseFloat(y.replace(CLEAN,''));}
+        else{r=x.trim().localeCompare(y.trim(),'zh');}
+        return r*m;
+      }).forEach(function(r){body.appendChild(r);});
+    });
+  });
+  if(rows.length>=12){
+    var box=document.createElement('input');
+    box.type='search';box.className='search';
+    box.setAttribute('placeholder','输入关键词过滤本表');box.setAttribute('aria-label','过滤本表');
+    tb.parentNode.insertBefore(box,tb);
+    box.addEventListener('input',function(){
+      var k=box.value.trim().toLowerCase();
+      rows.forEach(function(r){r.hidden=!!(k&&(r.textContent||'').toLowerCase().indexOf(k)<0);});
+    });
+  }
+});
+})();
+
+function _tl(c){var a=document.getElementsByClassName(c),o=[];for(var i=0;i<a.length;i++){if(!a[i].classList.contains('sx'))o.push(a[i]);}return o;}
+function tab(i){var ps=document.getElementsByClassName('panel');i=+i;if(i<0)i=0;if(i>ps.length-1)i=ps.length-1;for(var k=0;k<ps.length;k++){ps[k].classList.toggle('on',k===i);}var ss=_tl('sitem');for(var j=0;j<ss.length;j++){ss[j].classList.toggle('on',j===i);}var ns=_tl('nitem');for(var m=0;m<ns.length;m++){ns[m].classList.toggle('on',m===i);}var ft=document.querySelector('.navfabt');if(ft&&ns[i])ft.textContent=ns[i].textContent;navt(0);window.scrollTo(0,0);}
+function navt(v){var d=document.querySelector('.navdraw');if(!d)return;var on=(v===undefined)?!d.classList.contains('on'):!!v;d.classList.toggle('on',on);document.documentElement.style.overflow=on?'hidden':'';var f=document.querySelector('.navfab');if(f)f.setAttribute('aria-expanded',on?'true':'false');}document.addEventListener('keydown',function(e){if(e.key==='Escape')navt(0);});
+function jump(i,sub){var pn=document.getElementById('p'+i);if(sub&&pn&&!pn.classList.contains('on')&&typeof tab==='function'){tab(i);}var el=sub?document.getElementById(sub):document.getElementById('p'+i);if(!el)return;document.documentElement.style.scrollBehavior='smooth';el.scrollIntoView({block:'start'});navt(0);}
+var _ps=0,_pt=null;function spy(){var ps=document.getElementsByClassName('panel');if(!ps.length)return;var top=window.scrollY+120,cur=0;for(var i=0;i<ps.length;i++){if(ps[i].offsetTop<=top)cur=i;}var os=_tl('sitem'),on2=_tl('nitem');for(var j=0;j<os.length;j++){os[j].classList.toggle('on',j===cur);}for(var k=0;k<on2.length;k++){on2[k].classList.toggle('on',k===cur);}var ft=document.querySelector('.navfabt');if(ft&&on2[cur])ft.textContent=on2[cur].textContent;var de=document.documentElement,h=Math.max(1,de.scrollHeight-window.innerHeight),pr=Math.min(1,Math.max(0,window.scrollY/h));if(_pt===null){_pt=document.createElement('div');_pt.style.cssText='position:fixed;left:0;top:0;height:3px;width:0;z-index:60;background:var(--brand);pointer-events:none;transition:width .08s linear';document.body.appendChild(_pt);}_pt.style.width=(pr*100).toFixed(2)+'%';}window.addEventListener('scroll',spy,{passive:true});window.addEventListener('resize',spy);spy();
+function flt(v){document.querySelectorAll('.fbtn[data-v]').forEach(function(b){b.classList.toggle('on',b.dataset.v===v);});document.querySelectorAll('.fcard').forEach(function(c){c.classList.toggle('hide',v!=='全部'&&c.dataset.lv!==v);});}
+(function(){var t=function(s){document.documentElement.setAttribute('data-theme',s);localStorage.setItem('kit-theme',s);};document.querySelectorAll('.themepop a').forEach(function(a){a.addEventListener('click',function(e){e.preventDefault();var k=a.getAttribute('data-kit-theme');if(k==='light'||k==='dark'){t(k);location.hash='';}else{document.documentElement.removeAttribute('data-theme');localStorage.removeItem('kit-theme');location.hash='';}});});var s=localStorage.getItem('kit-theme');if(s){document.documentElement.setAttribute('data-theme',s);}})();
+</script>
+</body></html>

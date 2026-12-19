@@ -32,6 +32,6 @@
 
 ## 提交与预算
 
-- 改动白名单：`packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`DESIGN.md`
+- 改动白名单：`packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`hooks/`、`DESIGN.md`
 - 核心改动预算 ≤5 文件 / ≤200 行；新增核心触点先登记 `fork/core-touches.md`
 - 提交标签：`[变更名]`（阶段二起）、`[原型]`（阶段一原型/脚手架）、`[对齐框架]`（流程资产）、`[小修]`（≤20 行且无语义改动）；禁止 `--no-verify`，受阻先记录原因与替代验证

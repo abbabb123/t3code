@@ -1,7 +1,7 @@
 # 核心触点清单（已核实）
 
 > 核实基座：`v0.1.17`（`7d83e0cad9`），仓库 `/Users/zl/ai/t3code`，日期 2026-12-19。
-> 核心 = 除 `packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`DESIGN.md` 之外的任何文件。
+> 核心 = 除 `packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`hooks/`、`DESIGN.md` 之外的任何文件（`hooks/` 属 fork 自带工具，见决策 0005）。
 > 预算：核心文件 ≤ 5 个、改动行 ≤ 200 行（`fork/sync.sh` 自动查，超了报错）。
 > 纪律：核心 diff 不出现 bot / team 字样；只做插入不改流程；新增字段可选带默认值，无扩展时行为与上游一致。
 
@@ -15,7 +15,7 @@
 | 4 | 持久化 / 迁移 | 单库 `statev2.sqlite`；扩展另开 `ext.sqlite` 不进核心迁移链，**0 行** | 无 |
 | 5 | 权限 / 审批 / 写操作闸门 | 核心无通用审批扩展点；闸门只能做成扩展自己的队列 + 扩展工具 | 见下 |
 
-**核实后核心 diff 预估：1 个文件（`apps/server/src/storageCleanup.ts`）≈ 10 行。** 其余全部在 `packages/ext/` 与 `apps/*/src/ext/`。
+**核实后核心 diff 实测（原型提交 `91cd749ce8`）：3 个文件 / 33 行** —— `apps/server/src/storageCleanup.ts`（+10）、`apps/server/src/storageCleanup.test.ts`（+18）、`apps/server/src/binCli.ts`（+5 注册行）；其余全部在 `packages/ext/` 与 `apps/*/src/ext/`。`hooks/commit-msg` 672 行为 fork 自带工具，按决策 0005 不计核心预算。
 
 ## 五个假设的核实结果
 
