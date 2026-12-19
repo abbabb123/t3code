@@ -103,31 +103,47 @@ updated: 2026-12-19
 | 层 | 选了什么 | 为什么 |
 |---|---|---|
 | 前端 | `React @19.3.0` + `Vite @8.4.0`（vite-plus-core） + `Tailwind CSS @4.3.3` | 沿用上游 `apps/web` 栈，不引第二套构建 / 样式体系；P1–P3 不动前端 |
-| 前端 UI 组件库 | `shadcn/ui`（上游 `components.json`：style `base-mira` · baseColor zinc · 图标 lucide） | 上游已在用；新增组件只放 `apps/web/src/ext/`，不引第二套组件库 |
-| 后端 | `<框架 @版本>` | <一句理由> |
-| 数据库 | `<...>` | |
-| 构建 / 部署 | `<...>` | |
-| 第三方服务 | `<...>` | |
+| 前端 UI 组件库 | `shadcn/ui`（`@shadcn/lint @0.1.5`；上游 `components.json`：style `base-mira` · baseColor zinc · 图标 lucide） | 上游已在用；新增组件只放 `apps/web/src/ext/`，不引第二套组件库 |
+| 后端 | TypeScript + Node @22.16+ + `Effect @4.2.0`（`@effect/platform-node`、`@effect/cli` 同上游版本） | 沿用上游服务端运行时与 Effect 服务模型，不引第二套框架 |
+| 数据库 | 核心主库沿用上游 SQLite @v0.1.17；扩展库用 Node 内置 `node:sqlite @22.16+`（`stateDir/ext/ext.sqlite`） | 与上游同栈、零新增依赖；扩展自有 schema 不进核心迁移链 |
+| 构建 / 部署 | `pnpm @12.26.0` + `Vite @8.4.0` + vitest（vite-plus） | 沿用上游 workspace 与测试工具链；不新增构建系统 |
+| 第三方服务 | 不适用 | 不接入外部 SaaS / 云服务；全部能力跑在本机 T3 server 与本地文件 |
 
 **关键数据实体**（只写名字 ＋ 一句职责；字段与关系在 `design.md`）
 
 | 实体 | 一句话职责 |
 |---|---|
-| `<实体名>` | <它是什么、管什么> |
+| Worktree | worktree 实体：独立 id、路径、所属项目、父子关系、归属与保护位 |
+| Bot | bot 持久身份：配置、自己的家目录与持久记忆归属 |
+| Bot 信箱消息 | bot 收发的消息与状态（待处理 / 已回复 / 已归档），关联原生 thread |
+| 审批项 | 写操作闸门的待审批记录（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区） |
+| Team 角色定义 | 项目内的一份角色 md（name / description / prompt / 工具子集 / 模型 / 权限模式） |
+| Team 调用 | 一次临时编队：任务板、成员临时 thread、worker 回执与终态 |
 
 **对外接口清单**（名词级：有哪几个口子 ＋ 一句用途；**契约细节在 `design.md`**）
 
 | 口子 | 一句话用途 | 契约详见 |
 |---|---|---|
-| `<接口名>` | <谁调谁、干什么> | `.anvil/specs/<域>/design.md` |
-
-**模块边界草图**（5–9 个模块名 ＋ 一句职责；细表与接口签名在 `design.md`）
+| `t3 ext worktree / bot / team` CLI 命令组 | owner 与脚本管理三类能力的命令行入口，经 `binCli` 单点注册 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
+| 扩展自有 RPC 路由 | 客户端与 Web 调扩展能力的 RPC 入口，经 `ext-host` 单点注册 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
+| 核心清理保护位 | 核心清理谓词读扩展保护清单，跳过受保护 worktree | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
+| `EventSinkV2.stream` | 扩展只读订阅原生 thread / run 事件，用于唤醒与回执 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
+| `OrchestratorV2.dispatch` | 扩展派消息、起临时 thread、传工具覆盖等原生写入口 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
 
 > **改这张表 = 改架构** —— 同批必须更新该域 `design.md` 模块表；只有这里改了、`design.md` 没动，就是架构静默漂移（本文件不拦提交，靠验收节点对账）。
 
+**模块边界草图**（5–9 个模块名 ＋ 一句职责；细表与接口签名在 `design.md`）
+
 | 模块 | 一句话职责 |
 |---|---|
-| `<模块名>` | <这个模块负责什么，边界到哪> |
+| `worktree` | worktree 业务域：实体管理、父子 / 归属 / 保护位与清理保护语义；内部按 domain → store → service 单向分层 |
+| `bot` | bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层 |
+| `team` | team 业务域：角色 md 解析、一次性编队、任务板、worker 回执与失败升级；内部同向分层 |
+| `ext-store` | 扩展库基础件：`ext.sqlite` 连接、建表、事务与受保护清单同步，不承载业务语义 |
+| `ext-host` | 扩展启动与生命周期：打开独立库、注册扩展 RPC 路由与 CLI 入口 |
+| `core-bridge` | 只经核心公开面（`EventSinkV2.stream` / `OrchestratorV2.dispatch`）对接的适配层，隔离核心类型 |
+| `ext-cli` | CLI 命令树薄接线（`apps/server/src/ext/`），不承载业务逻辑 |
+| `ext-web` | P4 前端入口（侧栏三分区与 thread 标记，`apps/web/src/ext/`），只走 RPC |
 
 ## 7 关键决策
 
@@ -137,7 +153,10 @@ updated: 2026-12-19
 
 | 决策 | 选择 | 为什么 | 放弃了什么 |
 |---|---|---|---|
-| <决策点> | <选了什么> | <论据> | <替代方案 ＋ 为什么不选> |
+| 跟随上游的方式（0001） | `main` 镜像上游；`fork/main` 单提交 rebase 到最新 stable tag；核心改动 ≤5 文件 / ≤200 行 | 冲突债最小、自家 diff 永远只有一层可审可回滚 | 放弃 merge upstream、直接改核心不设预算、跟 nightly、核心写 bot / team 分支（见 `decisions/0001-fork-track-upstream-and-core-budget.md`） |
+| 扩展数据与边界（0002） | 扩展独立成包、独立库 `stateDir/ext/ext.sqlite`，只走核心公开面，核心只留清理保护位 | 避开核心迁移编号与 schema 冲突，跟版不改核心 | 放弃改核心 schema、靠共享 worktree 规则绕开保护位、provider 插件、直写核心库（见 `decisions/0002-extension-package-and-independent-store.md`） |
+| 扩展代码怎么组织（0003） | 按业务域垂直切：`worktree` / `bot` / `team` 各含 domain → store → service；公共底座 `ext-store` / `ext-host` / `core-bridge` / `ext-cli` / `ext-web` | 单域改动集中、接口面窄、加能力不扩散；公共底座只做技术件 | 放弃按技术层横切（domain / store / server 各一层）：每加一个能力要同时改四处、扩散面大（见 `decisions/0003-ext-vertical-modules.md`） |
+| 技术栈（0004） | 原有的一律复用上游：Node @22.16+、`Effect @4.2.0`、`pnpm @12.26.0`、`Vite @8.4.0`；新增存储用 Node 内置 `node:sqlite` | 与上游同栈、零新增依赖，跟随上游不用维护第二套工具链 | 放弃引入 ORM、第二套 Web 框架或独立数据库服务：多一套依赖与迁移体系，跟版冲突与运维成本都上升（见 `decisions/0004-reuse-upstream-stack.md`） |
 
 ## 8 里程碑
 
