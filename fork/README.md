@@ -18,3 +18,17 @@
 - 扩展包规矩：`packages/ext/AGENTS.md`
 - 流程：anvil-six，资产在 `.anvil/`；计划不进 `docs/`，上游 PR 不带 `.anvil` 与 `[变更名]`
 - 提交：Conventional Commits；改动 `packages/ext/**`、`apps/*/src/ext/**` 的提交带 `[变更名]`
+
+## 云主机纪律
+
+- 云主机沙箱不长期保留：改完立即本地提交，不攒批
+- 云主机没有 GitHub 凭据：在云主机提交后导出补丁（`git format-patch`），带回 mini `git am` 后由 mini 推送 `origin fork/main`
+- 云主机 `.git/hooks` 未装提交闸：提交信息仍按标签与格式自守；lint / 类型检查跑不通时如实记入 `overview.md` 第 5 章「待验」
+- 不同机器的仓库以 `origin/fork/main` 为准，改前先 `git fetch`
+
+## 开发规范索引
+
+- 扩展包规则、依赖方向、测试命令、提交标签与核心改动预算：`packages/ext/AGENTS.md`
+- 上游代码规矩：根 `AGENTS.md` + `docs/internals/`（不修改上游根 `AGENTS.md`）
+- 设计系统基线：根 `DESIGN.md`；硬决策：`.anvil/decisions/`
+- 流程产物：`overview.md` 第 1–10 章（阶段一）、`.anvil/specs/` 与 `.anvil/changes/`（阶段二起）
