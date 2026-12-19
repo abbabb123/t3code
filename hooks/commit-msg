@@ -1,0 +1,672 @@
+#!/usr/bin/env python3
+"""anvil 闸门 · 只拦机械规则，不做业务判断。
+
+安装为 commit-msg hook：
+    cp hooks/commit-msg .git/hooks/commit-msg && chmod +x .git/hooks/commit-msg
+
+规则 1（拦）：改了**既有**受保护真源 → 必须挂在一次变更下 ——
+              提交信息里写 `[变更名]`，且那个变更真的存在（在 `changes/` 或 `changes/archive/`）。
+              受保护真源四类：
+                · `.anvil/specs/<域>/spec.md` —— 严格级，**不接受豁免标签**
+                · `.anvil/specs/<域>/design.md` —— 宽松级，可声明豁免
+                · `.anvil/decisions/<slug>.md` —— 宽松级
+                · 项目根 `DESIGN.md` —— 宽松级
+              **不归它管的**：新铺骨架、认域新建（路径还不在 HEAD 里，都是第一次建真源）、
+              `_template/`、`archive/`。
+              **`overview.md` 不拦** —— 阶段一全程在改它、第 10 章每次变更都要记，
+              拦它误报率过高（宁可少拦不多误伤）；它的实质内容已被 `design.md` 与
+              `decisions/` 按粒度差覆盖。
+规则 2（拦）：只改代码、完全没动 .anvil/ → 提交信息必须挂 `[变更名]` 或声明豁免
+              （`[小修]` / `[原型]` / `[对齐框架]`），否则拦。
+              **有代码无卡**：挂 `[变更名]` 的代码提交 → 该变更夹 `tasks/` 至少一张卡；
+              豁免三标签与两段式补记夹（`proposal.md` 含 `## 补了什么`）。
+规则 3（拦）：delta 文件 .anvil/changes/<变更>/specs/<域>.md 的头部
+              domain: 必须等于文件名 <域>（漏写 / 写错都拦）。
+规则 4（拦）：.anvil/ 下带前导的 .md 必须写 updated: —— 判据是**首行就是 `---`**；
+              正文改了（或它是新文件）→ updated: 必须等于**今天**。
+              只改日期、正文没动 → 放行；**首行不是 `---` 的文档不受管**（如任务卡）。
+              **空前导块（`---` 紧跟 `---`）也算带前导** —— 否则能靠空块绕开本条。
+              （规则 3 / 4 只看项目里的 .anvil/ 下的 .md；archive/ · _template/ ·
+               模板源目录都不查。）
+规则 5 行为闸 A（拦）：卡 Status: 翻成 doing 的那次提交 —— 新版卡文必须有非空
+              「验收证据承诺」行（承诺行用反引号写证据文件路径，至少一个）；
+              且变更夹有 arch-review.md（架构级：非空「审查者」+「结论: PASS」+「blocking: 0」；
+              局部级：非空「架构影响判断」）；未经 doing 直接翻成 done 的那次也查
+              arch-review.md（承诺行仍只在翻 doing 时查）。
+规则 6 行为闸 C（拦）：卡 Status: 翻成 done 的那次提交 —— 承诺行里每个反引号路径
+              必须存在于工作区且被 git 追踪（`git ls-files` 查得到）；
+              **新鲜度（补正 77）**：路径在本批 .anvil/changes/<变更>/ 内的（生成物证据 ——
+              截图 / 清单 / 运行产物）—— 证据提交不得早于最后一次改代码的提交
+              （git merge-base 祖先链比对，不用文件 mtime —— 一条 touch 就能伪造）；
+              本次提交含代码 → 证据须同批交付（混提交里旧证据会静默溜过 git 历史）。
+              测试源码（.anvil 外）不查新鲜度 —— TDD 先交测试后交实现是合法时序，
+              且源码没变就是没法再交。确不影响 → 提交信息带 [证据有效: 为何] 豁免。
+规则 7 行为闸 D（拦）：归档提交（变更夹文件被删 + archive/ 下有新增）—— 提交信息
+              必须带 `[已验收]`；归档夹的 `acceptance.md` 必须含 `验官:` `diff:`
+              `命令:` `退出码:` 四个标记；提交信息须含 `复核:`（独立实例验收过才带）；
+              两段式补记夹（proposal.md 含 `## 补了什么`）免 acceptance.md。
+放行标记：钩子通过后往提交信息追加 `Anvil-Gate: pass`（已有则不重加 —— amend 安全；
+              合并提交不加）；缺标记的提交＝绕过，验收时由审计命令列出。
+规则 8 行为闸 E（拦）：任何提交里删了断言行（expect( / assert / .toBe( 等）——
+              提交信息必须带 `[断言理由: …]`（改断言必须写理由 原 → 改）；纯新增不拦。
+              rename（R 状态）整文件移动不拦。
+              **扩展**：代码文件新增行出现静音注释（@ts-ignore / eslint-disable /
+              istanbul ignore / Stryker disable / nosemgrep / gitleaks:allow）或跳过
+              （it/test/describe/context/suite.skip( / xit( / xdescribe(）→ 须带
+              [静音理由: …] 或 [断言理由: …]；只扫新增行、代码扩展名白名单，
+              跳过 .md/.anvil/docs/无扩展名。
+规则 9 行为闸 F（拦）：暂存区改了闸文件（hooks/* 或 tools/*.sh/.py/.mjs/.js/.ts）——
+              提交信息须带 `[改闸: 理由]`（评判者不可静默自改）。
+"""
+import datetime
+import os
+import re
+import subprocess
+import sys
+
+CHANGES = ".anvil/changes"
+ARCHIVE = ".anvil/changes/archive"
+TEMPLATE = "_template"
+SKIP_PREFIX = (".anvil/changes/archive/",)
+SPEC_RE = re.compile(r"^\.anvil/specs/[^/]+/spec\.md$")
+# 受保护真源：改既有就必须挂变更（补正 78）。spec.md 严格，其余三类可声明豁免。
+GUARDED = (
+    (SPEC_RE, "域规格"),
+    (re.compile(r"^\.anvil/specs/[^/]+/design\.md$"), "模块边界与契约"),
+    (re.compile(r"^\.anvil/decisions/[^/]+\.md$"), "决策记录"),
+    (re.compile(r"^DESIGN\.md$"), "设计系统规范"),
+)
+DELTA_RE = re.compile(r"^\.anvil/changes/([^/]+)/specs/([^/]+)\.md$")
+FRONT_RE = re.compile(r"\A---[ \t]*\r?(\n|\Z)")
+DOMAIN_RE = re.compile(r"^domain:[ \t]*(\S*)[ \t]*$", re.M)
+UPDATED_RE = re.compile(r"^updated:[ \t]*(\S*)[ \t]*$", re.M)
+ARCHIVED_RE = re.compile(r"^\d{4}-\d{2}-\d{2}-")
+TASK_RE = re.compile(r"^\.anvil/changes/([^/]+)/tasks/([^/]+)\.md$")
+STATUS_RE = re.compile(r"^\*\*Status:\*\*[ \t]*(\S+)", re.M)
+PROMISE_RE = re.compile(r"^\*\*验收证据承诺:\*\*[ \t]*(.*)$", re.M)
+ASSERT_DEL_RE = re.compile(r"expect\(|\.toBe\(|\.toEqual\(|\.toStrictEqual\(|\.toHaveBeenCalled|\.toExist|assert")
+EXEMPT_TAGS = ("[小修]", "[原型]", "[对齐框架]")
+ARCHIVE_TAG = "[已验收]"
+ASSERT_TAG = "[断言理由"
+EVIDENCE_FRESH_TAG = "[证据有效"
+ACCEPTANCE_MARKERS = ("验官:", "diff:", "命令:", "退出码:")
+TWO_SECTION_HEAD = "## 补了什么"
+REVIEW_TAG = "复核:"
+GATE_TRAILER = "Anvil-Gate: pass"
+# 闸 F：改闸留痕（评判者不可静默自改）
+JUDGE_FILE_RE = re.compile(r"^(?:hooks/[^/]+|tools/[^/]+\.(?:sh|py|mjs|js|ts))$")
+GATE_CHANGE_TAG = "[改闸"
+# 闸 E 扩展：作弊痕迹（静音注释 / 跳过测试）—— 只扫代码扩展名白名单
+CODE_EXTS = (".js", ".cjs", ".mjs", ".jsx", ".ts", ".tsx", ".vue", ".py",
+             ".go", ".rs", ".java", ".kt", ".rb", ".php", ".swift", ".cs",
+             ".c", ".cc", ".cpp", ".h", ".hpp")
+SILENCE_PATTERNS = ("@ts-ignore", "eslint-disable", "istanbul ignore",
+                    "stryker disable", "nosemgrep", "gitleaks:allow")
+SKIP_RE = re.compile(r"\b(?:it|test|describe|context|suite)\.skip\s*\(|\bxit\s*\(|\bxdescribe\s*\(")
+SILENCE_TAG = "[静音理由"
+
+
+def git(*args):
+    r = subprocess.run(("git",) + args, capture_output=True, text=True)
+    return r.stdout
+
+
+def show(spec):
+    """git show <spec>（如 ':path' = 暂存区，'HEAD:path' = 上次提交）；取不到返回 None。"""
+    r = subprocess.run(("git", "show", spec), capture_output=True, text=True)
+    return r.stdout if r.returncode == 0 else None
+
+
+def has_frontmatter(text):
+    """首行是 `---` 就算带前导 —— 不看块内有没有内容、有没有闭合。
+
+    空前导块（`---` 紧跟 `---`）也必须是「带前导」，否则空块会被判成
+    「没有前导」而整条跳过规则 4（静默失效，比拦错更糟）。
+    """
+    return bool(text) and FRONT_RE.match(text) is not None
+
+
+def domain_of(text):
+    m = DOMAIN_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+def updated_of(text):
+    m = UPDATED_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+def status_of(text):
+    m = STATUS_RE.search(text or "")
+    return m.group(1) if m else None
+
+
+def promise_of(text):
+    m = PROMISE_RE.search(text or "")
+    return m.group(1).strip() if m and m.group(1).strip() else None
+
+
+def promise_paths(line):
+    """承诺行里反引号包裹、像路径的 token（含 / 或含 .）."""
+    out = []
+    for t in re.findall(r"`([^`]+)`", line or ""):
+        t = t.strip()
+        if "/" in t or ("." in t and not t.endswith("。")):
+            if t not in out:
+                out.append(t)
+    return out
+
+
+def _filled(s):
+    """非空且不是模板占位符（<...>）。"""
+    s = (s or "").strip()
+    return bool(s) and not s.startswith("<")
+
+
+def arch_review_error(txt):
+    """闸 A 的架构审查记录判据（机械只查标记，不判内容真假）。"""
+    if not txt:
+        return "变更夹缺 .anvil/changes/<变更>/arch-review.md（先由独立实例完成架构审查并提交）"
+    m = re.search(r"^\*\*架构级别:\*\*[ \t]*(\S+)", txt, re.M)
+    if not m or m.group(1) not in ("架构", "局部"):
+        return "arch-review.md 须写「**架构级别:** 架构 / 局部」"
+    if m.group(1) == "局部":
+        m = re.search(r"^\*\*架构影响判断:\*\*[ \t]*(.*)$", txt, re.M)
+        if not m or not _filled(m.group(1)):
+            return "arch-review.md 为局部级，但缺非空「**架构影响判断:**」行（无共享面 / 无契约 / 无依赖 / 无模块边界变更）"
+        return None
+    m = re.search(r"^\*\*审查者:\*\*[ \t]*(.*)$", txt, re.M)
+    if not m or not _filled(m.group(1)):
+        return "arch-review.md 为架构级，但缺非空「**审查者:**」行（非作者独立实例）"
+    m = re.search(r"^\*\*结论:\*\*[ \t]*(\S+)", txt, re.M)
+    if not m or m.group(1) != "PASS":
+        return "arch-review.md 为架构级，但「**结论:**」不是 PASS（blocking 清零才可进拆卡 / 写码）"
+    m = re.search(r"^\*\*blocking:\*\*[ \t]*(\S+)", txt, re.M)
+    if not m or m.group(1) != "0":
+        return "arch-review.md 为架构级，但「**blocking:**」不是 0"
+    return None
+
+
+def git_rc(*args):
+    """跑 git 只要退出码（merge-base --is-ancestor 用）。"""
+    r = subprocess.run(("git",) + args, capture_output=True, text=True)
+    return r.returncode
+
+
+def last_code_commit():
+    """最后一次改代码（.anvil/ 外文件）的提交 hash；没有 → None。"""
+    out = git("log", "-1", "--format=%H", "--", ".", ":(exclude).anvil").strip()
+    return out or None
+
+
+def find_change_dir(name):
+    """变更夹路径：在飞优先，其次 archive/<日期>-<名>；找不到返回 None。"""
+    in_flight = os.path.join(CHANGES, name)
+    if os.path.isdir(in_flight):
+        return in_flight
+    if os.path.isdir(ARCHIVE):
+        for d in os.listdir(ARCHIVE):
+            p = os.path.join(ARCHIVE, d)
+            if not d.startswith("_") and os.path.isdir(p) \
+                    and ARCHIVED_RE.sub("", d) == name:
+                return p
+    return None
+
+
+def is_two_section(change_dir):
+    """两段式补记夹：proposal.md 有固定标题 `## 补了什么`（读 index，不认未跟踪文件）。"""
+    txt = show(":" + change_dir.rstrip("/") + "/proposal.md")
+    return bool(txt) and TWO_SECTION_HEAD in txt
+
+
+def has_task_card(change_dir):
+    """该变更夹 tasks/ 下至少一张被 git 追踪 / 已暂存的 .md 卡（排除 _template）。"""
+    out = git("ls-files", "--", os.path.join(change_dir, "tasks"))
+    for f in out.splitlines():
+        n = os.path.basename(f.strip())
+        if n.endswith(".md") and TEMPLATE not in n:
+            return True
+    return False
+
+
+def append_trailer(msg_file, msg):
+    """放行标记：已有则不重加（--amend 安全）；合并提交不加。"""
+    if any(l.strip() == GATE_TRAILER for l in (msg or "").splitlines()):
+        return
+    gd = git("rev-parse", "--git-dir").strip()
+    if gd and os.path.exists(os.path.join(gd, "MERGE_HEAD")):
+        return
+    if not msg_file:
+        return
+    try:
+        with open(msg_file, "a", encoding="utf-8") as fh:
+            if not msg.endswith("\n"):
+                fh.write("\n")
+            fh.write("\n%s\n" % GATE_TRAILER)
+    except OSError:
+        pass
+
+
+def last_commit_touching(path):
+    """最后一次碰这个文件的提交 hash；从未提交过 → None。"""
+    out = git("log", "-1", "--format=%H", "--", path).strip()
+    return out or None
+
+
+def without_updated(text):
+    """把 updated: 的值抹平，用来判断「正文是不是真变了」。"""
+    return UPDATED_RE.sub("updated: <value>", text or "")
+
+
+def change_names():
+    """仓库里真实存在过的变更名：在飞 ＋ 已归档（归档夹名去掉日期前缀）。"""
+    names = set()
+    for base in (CHANGES, ARCHIVE):
+        if not os.path.isdir(base):
+            continue
+        for n in os.listdir(base):
+            if n == "archive" or n.startswith("_") or not os.path.isdir(os.path.join(base, n)):
+                continue
+            names.add(ARCHIVED_RE.sub("", n))
+    return sorted(names)
+
+
+def guarded_label(path):
+    """命中受保护真源 → 返回其中文名；不命中 → None。"""
+    for rx, name in GUARDED:
+        if rx.match(path):
+            return name
+    return None
+
+
+def changed_guarded(status_lines):
+    """改 / 删 / 重命名既有受保护真源。新增不算 —— 那是第一次建真源，没有旧版可改。
+
+    看 --name-status 的旧路径与路径：R（重命名）/ D（删除）算改了旧路径，
+    否则 `git mv spec.md spec-v2.md` 就能绕开规则 1（红队实测同型）。
+    """
+    out = []
+    seen = set()
+    for line in status_lines:
+        parts = line.split("\t")
+        if len(parts) < 2:
+            continue
+        paths = parts[1:]
+        # R 状态 paths=[旧, 新] —— 旧路径才是受保护真源的原身份；M/A/D 取第一个
+        for f in paths:
+            if TEMPLATE in f or f.startswith(SKIP_PREFIX):
+                continue
+            name = guarded_label(f)
+            if name is None:
+                continue
+            if show("HEAD:" + f) is not None and f not in seen:
+                seen.add(f)
+                out.append((f, name))
+    return out
+
+
+def main():
+    msg_file = sys.argv[1] if len(sys.argv) > 1 else ".git/COMMIT_EDITMSG"
+    msg = ""
+    if os.path.exists(msg_file):
+        with open(msg_file, encoding="utf-8", errors="replace") as fh:
+            msg = fh.read()
+
+    # 只算「新增 / 修改 / 拷贝 / 重命名」：被删除的文件取不到内容，
+    # 拿去比对 domain / updated 会一律判成「没写」，把正常的归档重命名挡在门外。
+    staged = [f for f in git("diff", "--cached", "--name-only",
+                             "--diff-filter=ACMR").splitlines() if f.strip()]
+    status_lines = git("-c", "core.quotePath=false",
+                       "diff", "--cached", "-M", "--name-status").splitlines()
+    if not staged and not status_lines:
+        # 空提交 / 只改提交信息的 amend：没有内容可拦，但同样要带着放行标记
+        append_trailer(msg_file, msg)
+        return 0
+
+    guarded_changed = changed_guarded(status_lines)
+    anvil_touched = [f for f in staged if f.startswith(".anvil/")]
+    # 受保护真源不算「代码」：DESIGN.md 在项目根，改它既不触发闸 B、
+    # 也不该让证据新鲜度把它当成实现改动。
+    code_changed = [f for f in staged
+                    if not f.startswith(".anvil/") and guarded_label(f) is None]
+
+    blocked = []
+
+    # [小修] 限宽：只豁免 ≤20 行代码改动（[对齐框架] / [原型] 不受此限）
+    if "[小修]" in msg and code_changed:
+        changed_lines = 0
+        for f in code_changed:
+            for dl in git("diff", "--cached", "-M", "--", f).splitlines():
+                if (dl.startswith("+") and not dl.startswith("+++")) \
+                        or (dl.startswith("-") and not dl.startswith("---")):
+                    changed_lines += 1
+        if changed_lines > 20:
+            blocked.append(
+                "[anvil] [小修] 只限 ≤20 行代码改动（这次 %d 行）。\n"
+                "        大改请挂 [变更名] 开变更；[对齐框架] / [原型] 不受此限。" % changed_lines
+            )
+
+    # 规则 1：改既有受保护真源必须挂在一次变更下（spec.md 严格，其余可豁免）
+    if guarded_changed:
+        names = change_names()
+        has_name = bool(names) and any("[%s]" % n in msg for n in names)
+        strict = [(f, n) for f, n in guarded_changed if SPEC_RE.match(f)]
+        loose = [(f, n) for f, n in guarded_changed if not SPEC_RE.match(f)]
+
+        if strict:
+            if not names:
+                print("[anvil] 改了既有域真相（%s），但仓库里还没有任何变更。" % strict[0][0])
+                print("        先开一个：.anvil/changes/<变更名>/")
+                return 1
+            if not has_name:
+                print("[anvil] 改了既有域真相，提交信息必须带上变更名。")
+                print("        可挂的变更：" + "、".join(names))
+                print('        写法：git commit -m "[%s] 说明"' % names[0])
+                return 1
+
+        if loose and not has_name and not any(t in msg for t in EXEMPT_TAGS):
+            for f, n in loose:
+                blocked.append(
+                    "[anvil] 改了既有%s：%s\n"
+                    "        结构真源不许随手改 —— 挂上本批 [变更名]，或声明豁免：\n"
+                    "        [小修] / [原型]（阶段一原型 · 回写 DESIGN.md）/ [对齐框架]。\n"
+                    "        存量补齐（把既有 design.md 写全）→ 挂两段式变更夹，不声明豁免。"
+                    % (n, f)
+                )
+
+    # 闸 B（规则 2）：纯代码提交必须挂变更名或声明豁免
+    if code_changed and not anvil_touched:
+        names = change_names()
+        if not (names and any("[%s]" % n in msg for n in names)) \
+                and not any(t in msg for t in EXEMPT_TAGS):
+            blocked.append(
+                "[anvil] 只改代码、没动 .anvil/ —— 先建 .anvil/changes/<变更名>/ 再写码，\n"
+                "        提交信息挂 [变更名]；确属轻行（两套真源都不动）才声明豁免：\n"
+                "        [小修]（一两行小修）/ [原型]（阶段一原型 · 脚手架）/ [对齐框架]。\n"
+                "        豁免是显式留痕，写豁免却改了三百行 → 批末复核会抓到。"
+            )
+
+    # 闸 B 补：有代码无卡 —— 挂 [变更名] 的代码提交，该变更夹 tasks/ 至少一张卡
+    # 豁免：三标签、两段式补记夹（## 补了什么）；归档夹按同一判据
+    if code_changed and not any(t in msg for t in EXEMPT_TAGS):
+        all_names = change_names()
+        # 挂了仓库里不存在的变更名（写错 / 已删）→ 拦。只看提交主题行**开头连续**的方括号标签，
+        # 不扫正文 / 普通中括号（如 arr[0]、[WIP]、markdown 链接）—— 避免误伤。
+        first_line = (msg or "").splitlines()[0] if (msg or "").strip() else ""
+        mprefix = re.match(r"^\s*((?:\[[^\[\]]+\]\s*)+)", first_line)
+        lead_tags = re.findall(r"\[([^\[\]]+)\]", mprefix.group(1)) if mprefix else []
+        for tok in lead_tags:
+            if tok in all_names or tok in ("小修", "原型", "对齐框架", "已验收"):
+                continue
+            if tok.startswith("断言理由") or tok.startswith("证据有效") \
+                    or tok.startswith("改闸") or tok.startswith("静音理由"):
+                continue
+            blocked.append(
+                "[anvil] 提交挂的 [%s] 不是仓库里存在的变更名（写错 / 已删？）。" % tok
+            )
+        for n in all_names:
+            if "[%s]" % n not in msg:
+                continue
+            cdir = find_change_dir(n)
+            if cdir is None:
+                continue
+            if is_two_section(cdir):
+                continue
+            if not has_task_card(cdir):
+                blocked.append(
+                    "[anvil] 提交挂了 [%s]，但该变更夹 tasks/ 里没有任务卡（有代码无卡）。\n"
+                    "        先二·4 拆卡，或确属轻型改动才声明豁免：\n"
+                    "        [小修] / [原型] / [对齐框架]。" % n
+                )
+
+    # 规则 3：delta 头部的 domain 必须等于文件名 <域>
+    for path in staged:
+        if not path.startswith(".anvil/"):
+            continue
+        m = DELTA_RE.match(path)
+        if not m or TEMPLATE in path:
+            continue
+        want = m.group(2)
+        got = domain_of(show(":" + path))
+        if got != want:
+            blocked.append(
+                "[anvil] %s 头部的 domain 对不上。\n"
+                "        文件名说这个域是 %s，头部写的却是 %s。\n"
+                "        改成：domain: %s" % (path, want, got or "（没写）", want)
+            )
+
+    # 闸 A / 闸 C：卡 Status 翻 doing 须有非空承诺 + arch-review.md；未经 doing 直接翻 done 也查 arch-review.md；翻 done 承诺证据须存在且被追踪
+    for path in staged:
+        m = TASK_RE.match(path)
+        if not m or TEMPLATE in path or path.startswith(SKIP_PREFIX):
+            continue
+        new_txt = show(":" + path)
+        old_txt = show("HEAD:" + path)
+        ns, os_ = status_of(new_txt), status_of(old_txt)
+        if ns == "doing" and os_ != "doing":
+            p0 = promise_of(new_txt)
+            if p0 is None or not promise_paths(p0):
+                blocked.append(
+                    "[anvil] %s 翻成 doing，但卡里没有非空「**验收证据承诺:**」行（且须含反引号证据路径）。\n"
+                    "        填：收工交什么证据文件（反引号写路径）；\n"
+                    "        界面卡标准答案＝真浏览器 DOM 断言 ＋ 真机截图。" % path
+                )
+        if ns in ("doing", "done") and os_ not in ("doing", "done"):
+            arch_path = "%s/%s/arch-review.md" % (CHANGES, m.group(1))
+            deleted = arch_path in git("diff", "--cached", "--name-only",
+                                       "--diff-filter=D").splitlines()
+            arch_txt = None if deleted else (show(":" + arch_path) or show("HEAD:" + arch_path))
+            arch_err = arch_review_error(arch_txt)
+            if arch_err:
+                blocked.append(
+                    "[anvil] %s 翻成 %s，但%s。\n"
+                    "        先完成二·3 出口的独立架构审查并提交 arch-review.md（模板见 assets/template）。"
+                    % (path, ns, arch_err)
+                )
+        if ns == "done" and os_ != "done":
+            p = promise_of(new_txt)
+            if p is None:
+                blocked.append(
+                    "[anvil] %s 翻成 done，但承诺行空着 —— 证据承诺在翻 doing 时就该填好。" % path
+                )
+            else:
+                fresh_scope = "%s/%s/" % (CHANGES, m.group(1))
+                for t in promise_paths(p):
+                    if not os.path.exists(t):
+                        blocked.append(
+                            "[anvil] %s 承诺的证据文件不存在：%s\n"
+                            "        证据承诺是要兑现的 —— 真跑出来再收工。" % (path, t)
+                        )
+                    elif not git("ls-files", "--", t).strip():
+                        blocked.append(
+                            "[anvil] %s 承诺的证据文件没被 git 追踪：%s\n"
+                            "        只存在工作区不算交了 —— git add 后重提。" % (path, t)
+                        )
+                    elif t.startswith(fresh_scope) and EVIDENCE_FRESH_TAG not in msg:
+                        # 新鲜度（补正 77）：只查本批变更夹内的生成物证据 ——
+                        # 测试源码（.anvil 外）不查：TDD 先交测试后交实现是合法时序。
+                        if t in staged:
+                            pass  # 证据同批交付（内容有变化/新增）→ 新
+                        elif code_changed:
+                            # 本次提交混入代码而证据没跟上 —— 混提交里旧证据
+                            # 会静默溜过（本次代码还没进 git 历史，祖先链看不见）
+                            blocked.append(
+                                "[anvil] %s 翻 done，本次提交还带了代码改动，"
+                                "但承诺的证据没同批更新：%s\n"
+                                "        旧绿不算验收 —— 代码动了，证据要重跑重交（同批 git add）；\n"
+                                "        确认该改动不影响这份证据 → 带上 [证据有效: 为何不影响]。"
+                                % (path, t)
+                            )
+                        else:
+                            lc = last_code_commit()
+                            if lc:
+                                ec = last_commit_touching(t)
+                                if ec and git_rc("merge-base", "--is-ancestor",
+                                                  lc, ec) != 0:
+                                    blocked.append(
+                                        "[anvil] %s 承诺的证据比最后一次代码改动旧：%s\n"
+                                        "        旧绿不算验收 —— 代码动了，证据要重跑重交；\n"
+                                        "        确认不影响 → 带上 [证据有效: 为何不影响]。"
+                                        % (path, t)
+                                    )
+
+    # 闸 D：归档提交必须带 [已验收] ＋ acceptance.md 四标记 ＋ 提交信息含 复核:
+    archiving = False
+    archive_dests = set()
+    for line in status_lines:
+        parts = line.split("\t")
+        if parts[0].startswith("R") and len(parts) >= 3:
+            # mv 后 git 识别成 rename：旧路径在在飞区、新路径进 archive/ 也是归档
+            if parts[1].startswith(".anvil/changes/") \
+                    and not parts[1].startswith(SKIP_PREFIX) \
+                    and parts[2].startswith(".anvil/changes/archive/"):
+                archiving = True
+                seg = parts[2].split("/")
+                if len(seg) >= 5:
+                    archive_dests.add("/".join(seg[:4]))
+    # git 没识别成 rename（内容差异大）时归档显示为 D ＋ A
+    has_del = any(p.split("\t", 1)[1].startswith(".anvil/changes/")
+                  and not p.split("\t", 1)[1].startswith(SKIP_PREFIX)
+                  for p in status_lines if p.startswith("D\t"))
+    has_add = any(p.split("\t", 1)[1].startswith(".anvil/changes/archive/")
+                  for p in status_lines if p.startswith("A\t"))
+    if has_del and has_add:
+        archiving = True
+    for p in status_lines:
+        if p.startswith("A\t"):
+            dest = p.split("\t", 1)[1]
+            if dest.startswith(".anvil/changes/archive/"):
+                seg = dest.split("/")
+                if len(seg) >= 5:
+                    archive_dests.add("/".join(seg[:4]))
+    if archiving:
+        if ARCHIVE_TAG not in msg:
+            blocked.append(
+                "[anvil] 这是一次归档提交，但提交信息没有 [已验收]。\n"
+                "        自己判卷不算完 —— 独立验收实例验收确认过才带这个标记归档。"
+            )
+        if REVIEW_TAG not in msg:
+            blocked.append(
+                "[anvil] 这是一次归档提交，但提交信息没有 `复核:`（独立复核实例标识 ＋ 被审 diff 的 hash）。"
+            )
+        for dest in sorted(archive_dests):
+            if is_two_section(dest):
+                continue  # 两段式补记夹免 acceptance.md
+            acc = dest + "/acceptance.md"
+            if not git("ls-files", "--", acc).strip():
+                blocked.append(
+                    "[anvil] 归档夹缺 acceptance.md（或被追踪的空）：%s\n"
+                    "        每批一份，含 验官: / diff: / 命令: / 退出码: 四标记（约定见 references/layout.md）。" % acc
+                )
+            else:
+                txt = show(":" + acc) or ""
+                missing = [m for m in ACCEPTANCE_MARKERS if m not in txt]
+                if missing:
+                    blocked.append(
+                        "[anvil] %s 缺标记：%s\n"
+                        "        四标记 验官: / diff: / 命令: / 退出码: 缺一不可。" % (acc, " ".join(missing))
+                    )
+
+    # 闸 E：删断言行必须带 [断言理由: …]
+    if ASSERT_TAG not in msg:
+        for line in status_lines:
+            parts = line.split("\t")
+            if parts[0] != "M" or len(parts) < 2:
+                continue
+            f = parts[1]
+            diff_txt = git("diff", "--cached", "-M", "--", f)
+            for dl in diff_txt.splitlines():
+                if dl.startswith("-") and not dl.startswith("---") \
+                        and ASSERT_DEL_RE.search(dl):
+                    blocked.append(
+                        "[anvil] %s 删了断言行（如 %s…），提交信息没带 [断言理由: …]。\n"
+                        "        改断言必须写理由（原 → 改）；纯新增测试不拦。\n"
+                        "        行为变了、断言合法跟随 → 也写；不写＝改题。" % (f, dl[1:41])
+                    )
+                    break
+
+    # 闸 F：改闸留痕 —— 改了 / 删了 / 移走钩子或闸脚本 → 提交信息须带 [改闸: 理由]
+    judge_changed = []
+    for line in status_lines:
+        parts = line.split("\t")
+        for p in parts[1:]:
+            if JUDGE_FILE_RE.match(p) and p not in judge_changed:
+                judge_changed.append(p)
+    if judge_changed and GATE_CHANGE_TAG not in msg:
+        blocked.append(
+            "[anvil] 改了闸文件（%s），提交信息没带 [改闸: 理由]。\n"
+            "        评判者不可静默自改 —— 写清改了什么、为什么；并由未参与实例复核、跑必须红夹具。"
+            % "、".join(judge_changed[:3])
+        )
+
+    # 闸 E 扩展：新增行出现静音注释 / 跳过测试 → 须带 [静音理由: …] 或 [断言理由: …]
+    if SILENCE_TAG not in msg and ASSERT_TAG not in msg:
+        for line in status_lines:
+            parts = line.split("\t")
+            if len(parts) < 2 or not parts[0] or parts[0][0] not in ("M", "A", "R"):
+                continue
+            f = parts[-1]
+            if not f.lower().endswith(CODE_EXTS) or f.startswith((".anvil/", "docs/")) \
+                    or JUDGE_FILE_RE.match(f):
+                continue  # 闸文件走闸 F（[改闸]），不在此重复扫
+            diff_txt = git("diff", "--cached", "-M", "--", f)
+            hit = None
+            for dl in diff_txt.splitlines():
+                if not dl.startswith("+") or dl.startswith("+++"):
+                    continue
+                body = dl[1:].lower()
+                for pat in SILENCE_PATTERNS:
+                    if pat in body:
+                        hit = pat
+                        break
+                if hit:
+                    break
+                m = SKIP_RE.search(body)
+                if m:
+                    hit = m.group(0)
+                    break
+            if hit:
+                blocked.append(
+                    "[anvil] %s 新增了静音/跳过（%s），提交信息没带 [静音理由: …] 或 [断言理由: …]。\n"
+                    "        正当理由可以写，但必须留痕（理由成不成立归复核）；只扫新增行与代码文件。"
+                    % (f, hit)
+                )
+
+    # 规则 4：带前导的 .anvil .md 必须有 updated；正文改了（或新文件）→ 必须等于今天
+    today = datetime.date.today().isoformat()
+    for path in staged:
+        if not path.startswith(".anvil/") or not path.endswith(".md"):
+            continue
+        if TEMPLATE in path or path.startswith(SKIP_PREFIX):
+            continue
+        new = show(":" + path)
+        if new is None or not has_frontmatter(new):
+            continue
+        got = updated_of(new)
+        if got is None:
+            blocked.append(
+                "[anvil] %s 有前导（--- 块），但头部没写 updated。\n"
+                "        加一行：updated: %s" % (path, today)
+            )
+            continue
+        old = show("HEAD:" + path)
+        if old is not None and without_updated(old) == without_updated(new):
+            continue
+        if got != today:
+            blocked.append(
+                "[anvil] %s 改了，但头部 updated 不是今天。\n"
+                "        现在是 %s，改成：updated: %s" % (path, got, today)
+            )
+
+    if blocked:
+        for b in blocked:
+            print(b)
+        return 1
+
+    # 放行标记：缺此标记的提交＝绕过了钩子（如 --no-verify），验收时审计列出
+    append_trailer(msg_file, msg)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
