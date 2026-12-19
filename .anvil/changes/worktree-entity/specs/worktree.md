@@ -64,3 +64,9 @@ updated: 2026-12-20
 - `packages/ext/src/service/worktree.ts`
 - `apps/server/src/ext/server.ts`
 - `apps/server/src/server.ts`
+
+## 新增 · 写域「worktree-entity 测试」
+
+- `packages/ext/src/service/worktree.test.ts`
+- `apps/server/src/ext/cli.test.ts`
+- `apps/server/src/ext/server.test.ts`

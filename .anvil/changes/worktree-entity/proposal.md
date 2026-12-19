@@ -65,12 +65,12 @@ updated: 2026-12-20
 
 ## Out of Scope
 
-- 不执行真实 git worktree 的创建 / 删除 / 切换（只管理扩展实体与保护位，git 操作仍走核心 / 用户）。
-- 不实现 `t3 ext worktree ps` 命令（留待后续 worktree 生命周期切片）。
-- 不做 Web UI 入口（P4）与 bot / team 域。
-- 不改核心 `storageCleanup` 保护位逻辑、核心 schema、核心迁移链、`config.ts` / `auth/*` 实现与 `binCli` 既有注册。
-- 除单端点 `POST /ext/rpc` 外，不挂 T3 原生 MCP 工具、不做其他 HTTP 入站口。
-- 不新增第三方依赖。
+- 不执行真实 git worktree 的创建 / 删除 / 切换（只管理扩展实体与保护位，git 操作仍走核心 / 用户）——本批未触及。
+- 不实现 `t3 ext worktree ps` 命令（留待后续 worktree 生命周期切片）——本批未触及。
+- 不做 Web UI 入口（P4）与 bot / team 域——本批未触及。
+- 不改核心 `storageCleanup` 保护位逻辑、`statev2.sqlite` schema 与迁移链、`config.ts` / `auth/*` 实现与 `binCli` 既有注册（本批只触及核心 `server.ts` 路由挂载两行，上述文件未触及；红线验收进卡 01/03）。
+- 除单端点 `POST /ext/rpc` 外，不挂 T3 原生 MCP 工具、不做其他 HTTP 入站口——本批未触及。
+- 不新增第三方依赖——本批未触及。
 
 ## Further Notes
 
