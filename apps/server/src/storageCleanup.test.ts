@@ -3928,4 +3928,22 @@ describe("settled worktree rechecks", () => {
         }),
       ),
   );
+  it.live("keeps a worktree listed in the extension protection manifest", () =>
+    runCleanupTest(
+      Effect.gen(function* () {
+        const { service, worktree, fs } = yield* cleanupFixture();
+        const config = yield* ServerConfig.ServerConfig;
+        const realWorktree = yield* fs.realPath(worktree);
+        const manifest = `${config.stateDir}/ext/protected-worktrees.txt`;
+        yield* fs.makeDirectory(`${config.stateDir}/ext`, { recursive: true });
+        yield* fs.writeFileString(manifest, `${realWorktree}\n`);
+        const kept = yield* service.runNow;
+        expect(kept.entries[0]).toMatchObject({ outcome: "kept", reason: "Protected" });
+        expect(yield* fs.exists(worktree)).toBe(true);
+        yield* fs.remove(manifest);
+        const removed = yield* service.runNow;
+        expect(removed.entries[0]).toMatchObject({ outcome: "removed" });
+      }),
+    ),
+  );
 });

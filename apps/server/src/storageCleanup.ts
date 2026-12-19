@@ -1445,6 +1445,15 @@ const make = Effect.gen(function* () {
       return { waiting: false, kept: [] };
     let waiting = false;
     const kept: string[] = [];
+    // 扩展层登记的受保护 worktree 清单（每行一个规范路径）：清单里的 worktree 永不自动清理。
+    const protectedWorktreeKeys = new Set(
+      (yield* fs
+        .readFileString(path.join(config.stateDir, "ext", "protected-worktrees.txt"))
+        .pipe(Effect.orElseSucceed(() => "")))
+        .split(/\r?\n/u)
+        .map((line) => line.trim())
+        .filter((line) => line.length > 0),
+    );
     const roots: Array<string> = [];
     // A git worktree's dev home is seeded from real data, so its threads and any
     // copied settings can point at the developer's real worktrees.
@@ -1794,6 +1803,7 @@ const make = Effect.gen(function* () {
         return reason;
       };
       yield* Effect.gen(function* () {
+        if (protectedWorktreeKeys.has(worktreeKey)) return keep("protected");
         const taskFolder = yield* taskFolders.find(worktreePath);
         // Terminals, sessions and project folders anywhere in a task folder protect all of it.
         const guardedPath = taskFolder?.root ?? worktreePath;

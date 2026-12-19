@@ -271,6 +271,11 @@ function makeSubcommandEntries(
         "Remove t3 from this machine: the background service, the launcher, and every downloaded version. Your projects and threads are kept.",
       load: () => import("./cli/uninstall.ts").then((m) => m.uninstallCommand),
     },
+    {
+      name: "ext",
+      description: "Manage extension-layer state (worktree entity, protection manifest).",
+      load: () => import("./ext/cli.ts").then((m) => m.extCommand),
+    },
     serviceLauncherCommand,
     {
       name: "__claude-history",
