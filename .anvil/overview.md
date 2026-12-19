@@ -83,9 +83,16 @@ updated: 2026-12-19
 
 <跑通了什么（实测，不是设想）＋ 推翻了什么 ＋ 还没验的。每条一句结论 ＋ 证据指向。原型代码不进本文件>
 
-- 跑通：
-- 推翻：
-- 待验：
+- 跑通：worktree 最小实体落 ext.sqlite、核心清理保护位生效、核心改动预算守住（证据见下条）
+  - **worktree 最小实体落库**：`t3 ext worktree add / protect / unprotect / list / rm` 读写 `<stateDir>/ext/ext.sqlite`，并在 protect / unprotect / rm 时同步重写保护清单 `<stateDir>/ext/protected-worktrees.txt`（CLI 冒烟实测 `/tmp/t3proto/base`：add→protect→list→unprotect 输出正常，`ext.sqlite` 生成；见 `packages/ext/src/store/sqlite.ts`、`apps/server/src/ext/cli.ts`）。
+  - **核心清理保护位生效**：清单内的 worktree，存储自动清理跳过并报 `Protected`；从清单移除后同一清理服务下一轮直接清理（实测 `vp test run apps/server/src/storageCleanup.test.ts -t "extension protection manifest"`：1 passed / 175 skipped；新增测试 “keeps a worktree listed in the extension protection manifest”）。
+  - **核心改动预算守住**：核心触点只有 `storageCleanup.ts`（+10 行）与 `binCli.ts` 注册入口（+5 行）；其余 400+ 行全在 `packages/ext/`、`apps/server/src/ext/` 白名单内（`git show --stat 91cd749ce8`）。
+- 推翻：packages/ext 不能独立承载 effect CLI；核心清理保护位不能在外层提前 return（证据见下条）
+  - **「packages/ext 可独立承载 effect CLI 命令」被推翻**：`packages/ext` 不是 workspace 包，直接 import `effect` 解析失败 → CLI 命令树放到白名单 `apps/server/src/ext/cli.ts` 做薄接线，领域模型与存储仍留在 `packages/ext`（不改安装依赖）。
+  - **「核心清理里在外层提前 return 保护」被推翻**：外层提前返回会丢失 `cleanWorktrees` 的 `{waiting, kept}` 返回值，清理运行时报错 → 保护判断必须放进内层 `Effect.gen` 中走 `keep("protected")`。
+- 待验：扩展自有 RPC 路由挂真实 server；定向类型检查（证据见下条）
+  - **扩展自有 RPC 路由与真实 server 启动**：`apps/server/src/ext/server.ts` 及 server 启动注册尚未落，起真实 server 调扩展接口这条端到端还没跑（当前由 CLI + 真实清理测试覆盖底座）。
+  - **定向类型检查**：根 `vp run check` 因 marketing 未装 astro 失败，`effect-tsgo` 缺平台二进制 `@effect/tsgo-linux-x64` 未跑通；当前以 vitest 运行与 CLI 冒烟为实测证据。
 
 ## 6 逻辑 / 架构 / 技术
 
