@@ -524,6 +524,7 @@ it.effect("array body, empty method, null/array params are rejected as 400", () 
     assert.equal(arrayBody.status, 400);
     const arrayBodyJson = (yield* arrayBody.json) as RpcFailure;
     assert.equal(arrayBodyJson.error.code, "invalid_request");
+    assert.equal(arrayBodyJson.error.message, "request body must be a JSON object");
 
     const emptyMethod = yield* rpcPost(client, baseUrl, operate.token, {
       method: "",
@@ -540,6 +541,7 @@ it.effect("array body, empty method, null/array params are rejected as 400", () 
     assert.equal(nullParams.status, 400);
     const nullParamsBody = (yield* nullParams.json) as RpcFailure;
     assert.equal(nullParamsBody.error.code, "invalid_request");
+    assert.equal(nullParamsBody.error.message, "params must be a JSON object");
 
     const arrayParams = yield* rpcPost(client, baseUrl, operate.token, {
       method: "worktree.list",
@@ -548,5 +550,6 @@ it.effect("array body, empty method, null/array params are rejected as 400", () 
     assert.equal(arrayParams.status, 400);
     const arrayParamsBody = (yield* arrayParams.json) as RpcFailure;
     assert.equal(arrayParamsBody.error.code, "invalid_request");
+    assert.equal(arrayParamsBody.error.message, "params must be a JSON object");
   }),
 );

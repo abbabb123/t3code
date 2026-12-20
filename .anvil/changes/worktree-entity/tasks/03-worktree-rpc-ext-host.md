@@ -27,4 +27,4 @@
 - [x] CLI 与 RPC 共享：同一显式 `--base-dir <tmp>` 下 CLI `add` / `set` 后 RPC `worktree.get` / `list` 读到同一记录；同一现存路径经 CLI 与 RPC 以不同书写形式创建只落一条记录（路径规范化唯一 owner 在 service）。
 - [x] 核心预算与否定断言：`git diff` 核对 `apps/server/src/server.ts` 只增 import 与注册两行；`ext-host` 不自行拼 stateDir、不直接读写 store、不依赖 `apps/server/src/ext/cli.ts`；核心 `storageCleanup.ts` / `binCli.ts` / `config.ts` / `auth/*`、`statev2.sqlite` schema 与迁移链、`packages/ext/src/domain/worktree.ts` 实体字段均无改动；不新增第三方依赖。
 
-证据：`.anvil/changes/worktree-entity/evidence/03-rpc-ext-host-acceptance.md`（48 passed：service 18 · cli 11 · server 15 · e2e 4）。
+证据：`.anvil/changes/worktree-entity/evidence/03-rpc-ext-host-acceptance.md`（59 passed：service 18 · cli 14 · server 15 · 进程内 e2e 4 · 子进程 L4 8）。

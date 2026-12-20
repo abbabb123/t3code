@@ -1,7 +1,7 @@
 // 功能点「列出 worktree」
-// L4 真进程 E2E：起真实 HTTP 服务（真实监听端口），经真实网络请求走通 POST /ext/rpc
-// 的 401 unauthenticated / 403 insufficient_scope / 200 成功与 404 unknown_method。
-// 不 mock 自身业务代码；服务用完随 layerTest 作用域回收。
+// L3 进程内 HTTP 装配（非 L4 真进程）：在 server 项目进程内挂 extRpcRouteLayer，经真实监听端口走
+// POST /ext/rpc 的 401 / 403 / 200 / 404 断言。L4 真进程用例见 tests/e2e/ 下独立子进程文件。
+// 不 mock 自身业务代码；服务随 layerTest 作用域回收。
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NetService from "@t3tools/shared/Net";
@@ -25,14 +25,14 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpServer from "effect/http/HttpServer";
 import * as HttpRouter from "effect/http/HttpRouter";
 
-import * as ServerConfig from "../../apps/server/src/config.ts";
-import * as EnvironmentAuth from "../../apps/server/src/auth/EnvironmentAuth.ts";
-import * as ManagedPolicy from "../../apps/server/src/policy/ManagedPolicy.ts";
-import * as ServerSecretStore from "../../apps/server/src/auth/ServerSecretStore.ts";
-import * as ServerEnvironment from "../../apps/server/src/environment/ServerEnvironment.ts";
-import * as SqlitePersistence from "../../apps/server/src/persistence/Sqlite.ts";
-import type { WorktreeRecord } from "../../packages/ext/src/service/worktree.ts";
-import { extRpcRouteLayer } from "../../apps/server/src/ext/server.ts";
+import * as ServerConfig from "../config.ts";
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
+import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
+import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import type { WorktreeRecord } from "../../../../packages/ext/src/service/worktree.ts";
+import { extRpcRouteLayer } from "./server.ts";
 
 const baseNodeLayer = Layer.mergeAll(
   NodeServices.layer,

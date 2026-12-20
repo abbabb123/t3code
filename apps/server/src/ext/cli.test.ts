@@ -245,6 +245,7 @@ it.effect("T3CODE_HOME selects the base directory when --base-dir is omitted", (
   const worktreePath = NodeFS.realpathSync(
     NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-wt-")),
   );
+  const otherDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-cli-other-"));
   const envLayer = Layer.mergeAll(
     NodeServices.layer,
     NodeCrypto.layer,
@@ -254,9 +255,18 @@ it.effect("T3CODE_HOME selects the base directory when --base-dir is omitted", (
   );
   return Effect.gen(function* () {
     yield* runExt(["worktree", "add", worktreePath]);
+    // 记录必须真落在 T3CODE_HOME 派生的状态目录，而不是默认 $HOME/.t3。
+    const extDb = NodePath.join(baseDir, "userdata", "ext", "ext.sqlite");
+    assert.isTrue(NodeFS.existsSync(extDb));
+
     yield* runExt(["worktree", "list"]);
     const lines = yield* TestConsole.logLines;
     assert.include(lines.at(-1) ?? "", worktreePath);
+
+    // 另一个显式 base-dir 看不到该记录，证明隔离到了 T3CODE_HOME 目录。
+    yield* runExt(["worktree", "list", "--base-dir", otherDir]);
+    const otherLines = yield* TestConsole.logLines;
+    assert.equal(otherLines.at(-1), "no worktrees tracked");
   }).pipe(Effect.provide(Layer.merge(envLayer, Layer.fresh(TestConsole.layer))));
 });
 
@@ -314,6 +324,92 @@ it.effect("set --project passes projectId through and non-json set prints id and
     lines = yield* TestConsole.logLines;
     const record = JSON.parse(lines.at(-1)) as WorktreeRecord;
     assert.equal(record.projectId, "proj_x");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("set --json prints the updated record and text prints id and path", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+
+    yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir, "--label", "Demo"]);
+
+    const json = yield* runExt([
+      "worktree",
+      "set",
+      worktreePath,
+      "--base-dir",
+      baseDir,
+      "--project",
+      "proj_json",
+      "--json",
+    ]);
+    const jsonLines = yield* TestConsole.logLines;
+    const record = JSON.parse(jsonLines.at(-1)) as WorktreeRecord;
+    assert.equal(record.projectId, "proj_json");
+
+    const text = yield* runExt([
+      "worktree",
+      "set",
+      worktreePath,
+      "--base-dir",
+      baseDir,
+      "--label",
+      "Text",
+    ]);
+    const textLines = yield* TestConsole.logLines;
+    const textOut = textLines.at(-1) ?? "";
+    assert.include(textOut, record.id);
+    assert.include(textOut, worktreePath);
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("protect --json prints the protected record and text prints protected=true", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+
+    yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
+
+    const json = yield* runExt(["worktree", "protect", worktreePath, "--base-dir", baseDir, "--json"]);
+    const jsonLines = yield* TestConsole.logLines;
+    const record = JSON.parse(jsonLines.at(-1)) as WorktreeRecord;
+    assert.equal(record.protected, true);
+
+    yield* runExt(["worktree", "unprotect", worktreePath, "--base-dir", baseDir]);
+    const text = yield* runExt(["worktree", "protect", worktreePath, "--base-dir", baseDir]);
+    const textLines = yield* TestConsole.logLines;
+    assert.include(textLines.at(-1) ?? "", "protected=true");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("rm --json prints removed:true and text prints removed", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const jsonDir = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+    const textDir = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+
+    yield* runExt(["worktree", "add", jsonDir, "--base-dir", baseDir]);
+    yield* runExt(["worktree", "add", textDir, "--base-dir", baseDir]);
+
+    const json = yield* runExt(["worktree", "rm", jsonDir, "--base-dir", baseDir, "--json"]);
+    const jsonLines = yield* TestConsole.logLines;
+    assert.deepEqual(JSON.parse(jsonLines.at(-1)), { removed: true });
+
+    const text = yield* runExt(["worktree", "rm", textDir, "--base-dir", baseDir]);
+    const textLines = yield* TestConsole.logLines;
+    assert.equal(textLines.at(-1), "removed");
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
