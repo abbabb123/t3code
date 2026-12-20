@@ -16,10 +16,12 @@
 
 **Blocked by:** 01
 
-**Status:** ready
+**Status:** done（实现者自证绿，待独立验收）
 
 - 已对齐：目标 User Story #1 · spec 功能点「修改 worktree 归属与父子」
-- [ ] 先写红 → 实现 → 转绿：`packages/ext/src/service/worktree.test.ts` 覆盖 set 后 `parentId` / `owner` 更新且其他字段不变、`--parent ""` 清空为 null、省略字段保持、`--label ""` 抛 `WorktreeValidationError` 且库中记录不变、未登记路径抛 `WorktreeNotFoundError`；贴命令、输出末段与退出码。
-- [ ] `apps/server/src/ext/cli.test.ts`：`t3 ext worktree set <p> --parent wt_x --owner bot_y --base-dir <tmp>` 后 `show --json` 反映新值；`set <p> --label "新名" --project proj_1` 成功更新 `label` / `projectId` 且其他字段不变；`--project ""` 后 `projectId` 为 null；`--parent ""` 后 `parentId` 为 null；`--owner ""` 后 `owner` 为 null；`--label ""` 非零退出且 `show` 记录不变。
-- [ ] 否定断言：`ext-store.updateWorktree` 不做空 label 校验/幂等/默认值决策，这些规则只由 `worktree-service` 抛出；CLI 无 store 直连。
-- [ ] 不变量/红线验收：`git diff` 核对 `packages/ext/src/domain/worktree.ts` 实体字段语义未改、`ext_worktree` schema 列与约束未改。
+- [x] 先写红 → 实现 → 转绿：`packages/ext/src/service/worktree.test.ts` 覆盖 set 后 `parentId` / `owner` 更新且其他字段不变、`--parent ""` 清空为 null、省略字段保持、`--label ""` 抛 `WorktreeValidationError` 且库中记录不变、未登记路径抛 `WorktreeNotFoundError`；贴命令、输出末段与退出码。
+- [x] `apps/server/src/ext/cli.test.ts`：`t3 ext worktree set <p> --parent wt_x --owner bot_y --base-dir <tmp>` 后 `show --json` 反映新值；`set <p> --label "新名" --project proj_1` 成功更新 `label` / `projectId` 且其他字段不变；`--project ""` 后 `projectId` 为 null；`--parent ""` 后 `parentId` 为 null；`--owner ""` 后 `owner` 为 null；`--label ""` 非零退出且 `show` 记录不变。
+- [x] 否定断言：`ext-store.updateWorktree` 不做空 label 校验/幂等/默认值决策，这些规则只由 `worktree-service` 抛出；CLI 无 store 直连。
+- [x] 不变量/红线验收：`git diff` 核对 `packages/ext/src/domain/worktree.ts` 实体字段语义未改、`ext_worktree` schema 列与约束未改。
+
+证据：service 14 + cli 7 用例随三件套回归全绿（31 passed）。

@@ -18,11 +18,13 @@
 
 **Blocked by:** 01、02
 
-**Status:** ready
+**Status:** done（实现者自证绿，待独立验收）
 
 - 已对齐：目标 User Story #2、#3、#4 · spec 功能点「扩展 RPC 管理 worktree」「CLI 与 RPC 共享 stateDir 与路径规范化」· 不变量「扩展 RPC 共享面守卫」「核心路由单点注册」
-- [ ] 先写红 → 实现 → 转绿：`apps/server/src/ext/server.test.ts` 用真实 `HttpRouter` 挂 `extRpcRouteLayer`，覆盖 6 个方法成功信封、`worktree.create` 幂等、update null 清空；贴命令、输出末段与退出码。
-- [ ] 状态码与顺序：未认证 401 `unauthenticated`；坏 JSON / method 缺失或非字符串 400 `invalid_request`；method 字符串但未知 404 `unknown_method`；只读 scope 调写方法 403 `insufficient_scope`；缺 path / 类型错 400；未登记即 `worktree.get` 404 `worktree_not_found`；>1 MiB 请求体 413（middleware 例外，无信封）；未预期异常 500 `internal_error`。
-- [ ] service 域校验映射：`worktree.create` 空 path / 空 label、`worktree.update` 空 label、`worktree.protect` 空 path → `400` `invalid_request`；`worktree.get/update/protect/remove` 未登记路径 → `404` `worktree_not_found`；用不可用 stateDir（指向普通文件）触发 service 域外异常 → `500` `internal_error` 且保持统一错误信封。
-- [ ] CLI 与 RPC 共享：同一显式 `--base-dir <tmp>` 下 CLI `add` / `set` 后 RPC `worktree.get` / `list` 读到同一记录；同一现存路径经 CLI 与 RPC 以不同书写形式创建只落一条记录（路径规范化唯一 owner 在 service）。
-- [ ] 核心预算与否定断言：`git diff` 核对 `apps/server/src/server.ts` 只增 import 与注册两行；`ext-host` 不自行拼 stateDir、不直接读写 store、不依赖 `apps/server/src/ext/cli.ts`；核心 `storageCleanup.ts` / `binCli.ts` / `config.ts` / `auth/*`、`statev2.sqlite` schema 与迁移链、`packages/ext/src/domain/worktree.ts` 实体字段均无改动；不新增第三方依赖。
+- [x] 先写红 → 实现 → 转绿：`apps/server/src/ext/server.test.ts` 用真实 `HttpRouter` 挂 `extRpcRouteLayer`，覆盖 6 个方法成功信封、`worktree.create` 幂等、update null 清空；贴命令、输出末段与退出码。
+- [x] 状态码与顺序：未认证 401 `unauthenticated`；坏 JSON / method 缺失或非字符串 400 `invalid_request`；method 字符串但未知 404 `unknown_method`；只读 scope 调写方法 403 `insufficient_scope`；缺 path / 类型错 400；未登记即 `worktree.get` 404 `worktree_not_found`；>1 MiB 请求体 413（middleware 例外，无信封）；未预期异常 500 `internal_error`。
+- [x] service 域校验映射：`worktree.create` 空 path / 空 label、`worktree.update` 空 label、`worktree.protect` 空 path → `400` `invalid_request`；`worktree.get/update/protect/remove` 未登记路径 → `404` `worktree_not_found`；用不可用 stateDir（指向普通文件）触发 service 域外异常 → `500` `internal_error` 且保持统一错误信封。
+- [x] CLI 与 RPC 共享：同一显式 `--base-dir <tmp>` 下 CLI `add` / `set` 后 RPC `worktree.get` / `list` 读到同一记录；同一现存路径经 CLI 与 RPC 以不同书写形式创建只落一条记录（路径规范化唯一 owner 在 service）。
+- [x] 核心预算与否定断言：`git diff` 核对 `apps/server/src/server.ts` 只增 import 与注册两行；`ext-host` 不自行拼 stateDir、不直接读写 store、不依赖 `apps/server/src/ext/cli.ts`；核心 `storageCleanup.ts` / `binCli.ts` / `config.ts` / `auth/*`、`statev2.sqlite` schema 与迁移链、`packages/ext/src/domain/worktree.ts` 实体字段均无改动；不新增第三方依赖。
+
+证据：`.anvil/changes/worktree-entity/evidence/03-rpc-ext-host-acceptance.md`（31 passed：service 14 · cli 7 · server 10）。

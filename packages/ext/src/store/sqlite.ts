@@ -1,17 +1,13 @@
 /**
  * ext · store：独立库 `<stateDir>/ext/ext.sqlite`，schema 自管，不进核心迁移链。
- * 原型只做一件事：worktree 实体的最小 CRUD + 受保护清单（清单给核心清理谓词读）。
+ * 本层只做低层持久化：纯 INSERT / 等值读取 / 字段更新 / 删除，外加受保护清单派生；
+ * 幂等、默认 label、not-found 文案等业务规则由 worktree-service 负责。
  */
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
-import {
-  newWorktreeId,
-  normalizeWorktreePath,
-  type NewWorktreeInput,
-  type WorktreeRecord,
-} from "../domain/worktree.ts";
+import type { WorktreeRecord } from "../domain/worktree.ts";
 
 export interface ExtPaths {
   readonly dir: string;
@@ -87,30 +83,26 @@ export function listWorktrees(store: ExtStore): ReadonlyArray<WorktreeRecord> {
   return rows.map(toRecord);
 }
 
-export function getWorktree(store: ExtStore, inputPath: string): WorktreeRecord | null {
+/**
+ * 按已规范化的路径等值匹配；调用方负责把输入路径展开、resolve、realpath 并 normalize。
+ */
+export function getWorktree(
+  store: ExtStore,
+  worktreePath: string,
+): WorktreeRecord | null {
   const row = store.db
     .prepare("SELECT id, path, label, project_id, parent_id, owner, protected, created_at FROM ext_worktree WHERE path = ?")
-    .get(normalizeWorktreePath(inputPath)) as unknown as WorktreeRow | undefined;
+    .get(worktreePath) as unknown as WorktreeRow | undefined;
   return row === undefined ? null : toRecord(row);
 }
 
-export function addWorktree(store: ExtStore, input: NewWorktreeInput): WorktreeRecord {
-  const worktreePath = normalizeWorktreePath(input.path);
-  const existing = getWorktree(store, worktreePath);
-  if (existing !== null) return existing;
-  const record: WorktreeRecord = {
-    id: input.id ?? newWorktreeId(),
-    path: worktreePath,
-    label: input.label?.trim() || NodePath.basename(worktreePath) || worktreePath,
-    projectId: input.projectId ?? null,
-    parentId: input.parentId ?? null,
-    owner: input.owner ?? null,
-    protected: false,
-    createdAt: input.now ?? new Date().toISOString(),
-  };
+export function insertWorktreeRecord(
+  store: ExtStore,
+  record: WorktreeRecord,
+): WorktreeRecord {
   store.db
     .prepare(
-      "INSERT INTO ext_worktree (id, path, label, project_id, parent_id, owner, protected, created_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+      "INSERT INTO ext_worktree (id, path, label, project_id, parent_id, owner, protected, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .run(
       record.id,
@@ -119,12 +111,55 @@ export function addWorktree(store: ExtStore, input: NewWorktreeInput): WorktreeR
       record.projectId,
       record.parentId,
       record.owner,
+      record.protected ? 1 : 0,
       record.createdAt,
     );
   return record;
 }
 
-function writeProtectionManifest(store: ExtStore): ReadonlyArray<string> {
+export interface WorktreeRecordPatch {
+  readonly label?: string;
+  readonly projectId?: string | null;
+  readonly parentId?: string | null;
+  readonly owner?: string | null;
+}
+
+/**
+ * 低层 UPDATE：只写传入的字段，不做 label 校验、幂等或默认值决策（那些属于 service）。
+ * 返回更新后的记录；未命中记录时返回 null。
+ */
+export function updateWorktree(
+  store: ExtStore,
+  worktreePath: string,
+  patch: WorktreeRecordPatch,
+): WorktreeRecord | null {
+  const sets: string[] = [];
+  const params: unknown[] = [];
+  if (patch.label !== undefined) {
+    sets.push("label = ?");
+    params.push(patch.label);
+  }
+  if (patch.projectId !== undefined) {
+    sets.push("project_id = ?");
+    params.push(patch.projectId);
+  }
+  if (patch.parentId !== undefined) {
+    sets.push("parent_id = ?");
+    params.push(patch.parentId);
+  }
+  if (patch.owner !== undefined) {
+    sets.push("owner = ?");
+    params.push(patch.owner);
+  }
+  if (sets.length === 0) return getWorktree(store, worktreePath);
+  params.push(worktreePath);
+  store.db
+    .prepare(`UPDATE ext_worktree SET ${sets.join(", ")} WHERE path = ?`)
+    .run(...params);
+  return getWorktree(store, worktreePath);
+}
+
+function writeProtectionManifest(store: ExtStore): void {
   const rows = store.db
     .prepare("SELECT path FROM ext_worktree WHERE protected = 1 ORDER BY path")
     .all() as unknown as ReadonlyArray<{ readonly path: string }>;
@@ -134,41 +169,35 @@ function writeProtectionManifest(store: ExtStore): ReadonlyArray<string> {
     protectedPaths.length === 0 ? "" : `${protectedPaths.join("\n")}\n`,
     "utf8",
   );
-  return protectedPaths;
 }
 
-export function setWorktreeProtected(
+/**
+ * 更新保护位并派生清单；返回是否命中记录。
+ */
+export function updateWorktreeProtection(
   store: ExtStore,
-  inputPath: string,
+  worktreePath: string,
   protectedFlag: boolean,
-): WorktreeRecord {
-  const worktreePath = normalizeWorktreePath(inputPath);
+): boolean {
   const result = store.db
     .prepare("UPDATE ext_worktree SET protected = ? WHERE path = ?")
     .run(protectedFlag ? 1 : 0, worktreePath);
-  if (Number(result.changes) === 0) {
-    throw new Error(`worktree not found in ext.sqlite: ${worktreePath}`);
-  }
-  writeProtectionManifest(store);
-  const updated = getWorktree(store, worktreePath);
-  if (updated === null) throw new Error(`worktree vanished after update: ${worktreePath}`);
-  return updated;
+  const hit = Number(result.changes) > 0;
+  if (hit) writeProtectionManifest(store);
+  return hit;
 }
 
-export function removeWorktree(store: ExtStore, inputPath: string): boolean {
-  const worktreePath = normalizeWorktreePath(inputPath);
-  const result = store.db.prepare("DELETE FROM ext_worktree WHERE path = ?").run(worktreePath);
-  writeProtectionManifest(store);
-  return Number(result.changes) > 0;
-}
-
-export function readProtectedManifest(store: ExtStore): ReadonlyArray<string> {
-  try {
-    return NodeFS.readFileSync(store.paths.protectionManifest, "utf8")
-      .split(/\r?\n/u)
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0);
-  } catch {
-    return [];
-  }
+/**
+ * 删除记录；返回是否命中记录。
+ */
+export function deleteWorktreeRecord(
+  store: ExtStore,
+  worktreePath: string,
+): boolean {
+  const result = store.db
+    .prepare("DELETE FROM ext_worktree WHERE path = ?")
+    .run(worktreePath);
+  const hit = Number(result.changes) > 0;
+  if (hit) writeProtectionManifest(store);
+  return hit;
 }
