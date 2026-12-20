@@ -346,6 +346,24 @@ it.effect("missing and wrongly typed required params are rejected with 400 befor
   }),
 );
 
+it.effect("list over an empty state returns 200 with an empty worktrees array", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+
+    const response = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.list",
+      params: {},
+    });
+    assert.equal(response.status, 200);
+    const body = (yield* response.json) as RpcSuccess;
+    const records = (body.result as { worktrees: WorktreeRecord[] }).worktrees;
+    assert.deepEqual(records, []);
+  }),
+);
+
 it.effect("requests over 1 MiB are rejected with 413 before the handler", () =>
   Effect.gen(function* () {
     const { auth, client, baseUrl } = yield* serveExtRpc;

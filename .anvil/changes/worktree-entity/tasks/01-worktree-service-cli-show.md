@@ -28,5 +28,5 @@
 
 证据（串行真实临时 stateDir，未 mock 自身代码；命令在仓库根 `~/ai/t3code` 执行）：
 
-- `node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts` → 退出码 `0`，末段 `Tests  20 passed (20)`。
-- `node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts` → 退出码 `0`，末段 `Tests  15 passed (15)`。
+- `node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts` → 退出码 `0`，末段 `Tests  21 passed (21)`。
+- `node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts` → 退出码 `0`，末段 `Tests  16 passed (16)`。

@@ -15,15 +15,15 @@ sh tools/anchor-check.sh
 ## 输出末段（串行，逐条退出码 `0`）
 
 ```
-service  Tests  20 passed (20)
-cli      Tests  15 passed (15)
-server   Tests  16 passed (16)
+service  Tests  21 passed (21)
+cli      Tests  16 passed (16)
+server   Tests  17 passed (17)
 e2e(进程内) Tests 4 passed (4)
 L4 子进程 9 例全部通过：CLI 8 例 + 真进程 HTTP 1 例（tests/e2e/*.e2e.test.ts）
 anchor    worktree 9 / 8 / 1，exit 0
 ```
 
-分文件计数：service `worktree.test.ts` 20 · cli `cli.test.ts` 15 · server `server.test.ts` 16 · 进程内 `ext-rpc.e2e.test.ts` 4 · 独立子进程 L4 9 例（CLI 8 + 真进程 HTTP 1）。
+分文件计数：service `worktree.test.ts` 21 · cli `cli.test.ts` 16 · server `server.test.ts` 17 · 进程内 `ext-rpc.e2e.test.ts` 4 · 独立子进程 L4 9 例（CLI 8 + 真进程 HTTP 1）。
 
 ## 新鲜度闸 B2（测试不旧于最后代码改动）
 
@@ -35,6 +35,7 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 - 本轮测试/辅助件 mtime 均晚于上述源码：cli.test 16:27、server.test 16:22、进程内 e2e 16:34；本轮新增 `ext-rpc-http.e2e.test.ts` 17:16、`extHttpServer.ts` 17:17；service 测试已对齐到源码之后。
 - 上述各套件本轮复跑退出码均为 `0`（见上「输出末段」），anchor 闸 `exit 0`。
 - 2026-12-21 新鲜度复核：基线 `3d59e0ed0a` 之后串行复跑，service `worktree.test.ts` 20 passed、cli `cli.test.ts` 15 passed、server `server.test.ts` 16 passed、进程内 `ext-rpc.e2e.test.ts` 4 passed，逐条退出码 `0`；anchor `worktree 9 / 8 / 1`、`exit 0`。本轮在三份承诺测试内补本批真实断言：service 幂等不覆盖既有字段、label 首尾空白裁剪；cli 缺省 label 取路径尾段且 owner/projectId 为 null；server 必填路径缺失/类型错、可空字段类型错在进业务前 400。承诺指向的 `.anvil` 外测试源码按提交闸 C 口径豁免新鲜度比对（TDD 先测后码合法）。
+- 2026-12-21（i7-fix）基线 `834a842fab` 之后串行复跑：service `worktree.test.ts` 21 passed、cli `cli.test.ts` 16 passed、server `server.test.ts` 17 passed、进程内 `ext-rpc.e2e.test.ts` 4 passed，逐条退出码 `0`；anchor `worktree 9 / 8 / 1`、`exit 0`。本批新增断言：service 未建路径归一为规范化绝对路径；cli 空状态 `list` 输出 `no worktrees tracked`；server 空状态 `worktree.list` 返回 200 且 `worktrees` 为空数组。承诺指向的 `.anvil` 外测试源码按提交闸 C 口径豁免新鲜度比对（TDD 先测后码合法）。
 
 ## 覆盖矩阵（对照卡 03 验收清单）
 
@@ -118,7 +119,7 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 ## 环境限制与提交现状
 
 - vm 无 TypeScript 原生 binary，effect-tsgo 类型诊断未跑；类型检查需在装齐依赖的环境补做。
-- 基线 `FETCH_HEAD=3d59e0ed0a`（round5 已推 fork/main）。vm 工作区相对该基线的本轮增量补丁见
-  `.anvil/changes/worktree-entity/evidence/worktree-entity-round6.patch`（仅含新鲜度复核取证与证据同步，不含源码与规格回退）。
+- 基线 `FETCH_HEAD=834a842fab`（round6 已推 fork/main）。vm 工作区相对该基线的本轮增量补丁见
+  `.anvil/changes/worktree-entity/evidence/worktree-entity-round7.patch`（仅含本批测试断言与证据同步，不含源码与规格回退）。
 - 提交闸：vm 预提交闸（lint-staged → `effect-tsgo vp lint`）解析不到 linux tsgo 平台包与原生 TypeScript，未用 `--no-verify` 绕过；需在装齐依赖的环境复跑回归后提交，提交时保证测试文件与最后代码改动同提交或更晚（新鲜度闸 B2）。
 - 本卡实现者自证绿，不等于独立验收通过；验收需独立子 Agent 复核。

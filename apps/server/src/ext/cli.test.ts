@@ -80,6 +80,18 @@ it.effect("add without a label falls back to the path basename and leaves owner/
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
+it.effect("list on a fresh base dir reports no worktrees tracked", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+
+    yield* runExt(["worktree", "list", "--base-dir", baseDir]);
+
+    const lines = yield* TestConsole.logLines;
+    assert.equal(lines.at(-1), "no worktrees tracked");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
 it.effect("show on an unregistered path exits non-zero with worktree not found", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

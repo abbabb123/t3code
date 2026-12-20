@@ -361,4 +361,14 @@ describe("worktree-service", () => {
       store.close();
     }
   });
+
+  it("createWorktree resolves a not-yet-existing path to its normalized absolute path", () => {
+    const stateDir = makeStateDir();
+    const missingPath = NodePath.join(stateDir, "fresh-subdir");
+
+    const record = createWorktree(stateDir, { path: missingPath });
+
+    expect(record.path).toEqual(NodePath.resolve(missingPath));
+    expect(listWorktrees(stateDir).length).toEqual(1);
+  });
 });
