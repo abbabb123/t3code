@@ -47,7 +47,7 @@ else
 fi
 
 echo "== 核心改动预算"
-CORE_FILES="$(git diff --name-only "$TARGET"..fork/main | grep -Ev '^(packages/ext/|apps/[^/]+/src/ext/|fork/|\.anvil/|tools/|hooks/|DESIGN\.md)' || true)"
+CORE_FILES="$(git diff --name-only "$TARGET"..fork/main | grep -Ev '^(packages/ext/|apps/[^/]+/src/ext/|fork/|\.anvil/|tools/|hooks/|DESIGN\.md|tests/)' || true)"
 if [ -z "$CORE_FILES" ]; then
   echo "核心改动：0 个文件"
 else

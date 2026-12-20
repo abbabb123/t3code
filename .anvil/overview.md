@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-20
+updated: 2026-12-21
 ---
 
 # 总方案 · T3 Code 自家 fork（worktree · bot · agent team）
@@ -33,7 +33,7 @@ updated: 2026-12-20
 5. **不 merge upstream，只 rebase 到 stable tag** —— 为什么：merge 会积累长期合并债，核心 diff 预算无法维持（见决策 0001）。
 6. **不覆写上游自有文件（根 AGENTS.md 等）** —— 本项目约定和说明写进新增文件（扩展自有 AGENTS.md、`fork/` 文档）或模板约定的明确段落。为什么：上游文件是 rebase 基座，覆写就产生核心冲突。**元约束⑤本项部分不适用**：根 `AGENTS.md` 不能加常驻入口，替代读取路径为 `fork/README.md`（开发规范索引）与 `fork/core-touches.md`（核心触点与预算），改核心文件前必须先读这两份；扩展路径的常驻规则在 `packages/ext/AGENTS.md`。
 7. **P1–P3 不挂 T3 原生 MCP 工具** —— 先走 CLI + 扩展自有路由。为什么：挂载会新增对 `McpHttpServer` 等三个核心文件的改动，超预算；原生 MCP 挂载留作单点注册的后继项（属于「以后做」）。
-8. **不做 HTTP 入站口**（类似 Orca 的 `/inject`）—— 属于「以后做」，当前不需要。
+8. **不做无认证 HTTP 入站口**（类似 Orca 的 `/inject`）—— 属于「以后做」，当前不需要；已认证的本机扩展 RPC（`POST /ext/rpc`）是 P1 的扩展管理入口，不属于入站口。
 9. **P1–P3 不动 Web UI** —— 界面入口放 P4（属于「以后做」），P4 范围到阶段一·2 再拍板。
 
 ## 3 关键功能框架
@@ -56,7 +56,7 @@ updated: 2026-12-20
      你（owner）                    bot                   普通 thread   ← 统一调用入口
 ```
 
-- **跟随上游的 fork 骨架**：`main` 镜像上游只快进；`fork/main` 上自家提交全部 rebase 在官方最新 stable tag 上；`fork/sync.sh` 一条命令同步并跑核心改动预算闸；`fork/core-touches.md` 记录已核实的核心触点。**边界**：自家代码只在白名单路径（`packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`hooks/`、`DESIGN.md`），核心只做通用小改（见决策 0001、0005）。
+- **跟随上游的 fork 骨架**：`main` 镜像上游只快进；`fork/main` 上自家提交全部 rebase 在官方最新 stable tag 上；`fork/sync.sh` 一条命令同步并跑核心改动预算闸；`fork/core-touches.md` 记录已核实的核心触点。**边界**：自家代码只在白名单路径（`packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`hooks/`、`DESIGN.md`、`tests/`），核心只做通用小改（见决策 0001、0005、0006）。
 - **worktree 一等公民**：独立实体（id、路径、项目、父子、归属、保护位）＋ 独立命令组 list / show / create / set / rm / ps；清理保护接进核心清理谓词。**边界**：不替换原生 `thread.worktreePath`，thread 与 worktree 是引用关系。
 - **bot 一等公民**：身份与配置、自己的家目录（持久记忆）、信箱（消息类型、回复、状态）、唤醒与回执（走原生派消息与 run 事件）、写操作闸门（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区先入审批队列）。**边界**：bot 的聊天界面就是原生 thread，不另造会话；记忆是它自己的文件，不进核心库。
 - **agent team**：角色定义 md（name / description / prompt / 工具子集 / 模型 / 权限模式）放在项目里；一次调用 = 一个临时编队：建任务板、按角色起临时 thread、收 worker 回执、失败升级回调用方；调用方统一为 owner / bot / 普通 thread；成员默认普通 thread，可选 bot。**边界**：无家目录、无跨次记忆（用完即散）；与 bot 解耦，唯一接触点是「成员可选 bot」。
@@ -82,7 +82,7 @@ updated: 2026-12-20
 - 跑通：worktree 最小实体落 ext.sqlite、核心清理保护位生效、核心改动预算守住（证据见下条）
   - **worktree 最小实体落库**：`t3 ext worktree add / protect / unprotect / list / rm` 读写 `<stateDir>/ext/ext.sqlite`，并在 protect / unprotect / rm 时同步重写保护清单 `<stateDir>/ext/protected-worktrees.txt`（CLI 冒烟实测 `/tmp/t3proto/base`：add→protect→list→unprotect 输出正常，`ext.sqlite` 生成；见 `packages/ext/src/store/sqlite.ts`、`apps/server/src/ext/cli.ts`）。
   - **核心清理保护位生效**：清单内的 worktree，存储自动清理跳过并报 `Protected`；从清单移除后同一清理服务下一轮直接清理（实测 `vp test run apps/server/src/storageCleanup.test.ts -t "extension protection manifest"`：1 passed / 175 skipped；新增测试 “keeps a worktree listed in the extension protection manifest”）。
-  - **核心改动预算守住**：按决策 0001 + 0005 的白名单（含 `hooks/` 这个 fork 自带提交闸），核心触点 3 个文件 / 33 行：`storageCleanup.ts`（+10）、`storageCleanup.test.ts`（+18，新增 1 条保护清单测试）、`binCli.ts`（+5，ext 子命令注册）；其余 400+ 行全在 `packages/ext/`、`apps/server/src/ext/` 白名单内（`git show --stat 91cd749ce8`）。
+  - **核心改动预算守住**：按决策 0001 + 0005 + 0006 的白名单，核心触点 4 个文件 / 35 行：`storageCleanup.ts`（+10）、`storageCleanup.test.ts`（+18，新增 1 条保护清单测试）、`binCli.ts`（+5，ext 子命令注册）、`server.ts`（+2，`extRpcRouteLayer` import 与注册）；其余全部在 `packages/ext/`、`apps/server/src/ext/` 与 fork 自建 `tests/` 白名单内。
 - 推翻：packages/ext 不能独立承载 effect CLI；核心清理保护位不能在外层提前 return（证据见下条）
   - **「packages/ext 可独立承载 effect CLI 命令」被推翻**：`packages/ext` 不是 workspace 包，直接 import `effect` 解析失败 → CLI 命令树放到白名单 `apps/server/src/ext/cli.ts` 做薄接线，领域模型与存储仍留在 `packages/ext`（不改安装依赖）。
   - **「核心清理里在外层提前 return 保护」被推翻**：外层提前返回会丢失 `cleanWorktrees` 的 `{waiting, kept}` 返回值，清理运行时报错 → 保护判断必须放进内层 `Effect.gen` 中走 `keep("protected")`。
@@ -152,6 +152,7 @@ updated: 2026-12-20
 | 扩展代码怎么组织（0003） | 按业务域垂直切：`worktree` / `bot` / `team` 各含 domain → store → service；公共底座 `ext-store` / `ext-host` / `core-bridge` / `ext-cli` / `ext-web` | 单域改动集中、接口面窄、加能力不扩散；公共底座只做技术件 | 放弃按技术层横切（domain / store / server 各一层）：每加一个能力要同时改四处、扩散面大（见 `decisions/0003-ext-vertical-modules.md`） |
 | 技术栈（0004） | 原有的一律复用上游：Node @22.16+、`Effect @4.2.0`、`pnpm @12.26.0`、`Vite @8.4.0`；新增存储用 Node 内置 `node:sqlite` | 与上游同栈、零新增依赖，跟随上游不用维护第二套工具链 | 放弃引入 ORM、第二套 Web 框架或独立数据库服务：多一套依赖与迁移体系，跟版冲突与运维成本都上升（见 `decisions/0004-reuse-upstream-stack.md`） |
 | fork 自带工具计哪里（0005） | `hooks/` 纳入自家白名单，不计核心改动预算；核心预算只算上游原有文件 | `hooks/commit-msg` 是本 fork 自带的提交闸（672 行），不是核心业务代码；不纳白名单会让预算闸把自家工具算成核心、每次误报超支 | 放弃把 hooks 算核心（会让核心预算恒超 200 行、闸失效）；放弃把提交闸移出仓库（失去团队统一入口与自包含，见 `decisions/0005-hooks-are-fork-tooling.md`） |
+| fork 自建测试目录计哪里（0006） | `tests/` 纳入自家白名单，不计核心改动预算；核心预算仍只算上游原有文件 | 上游 `v0.1.17` 没有根 `tests/` 目录，L4 测试放在这里不与上游冲突、也不参与产品运行时；不纳白名单会把 11 个测试文件误算成核心改动 | 放弃把 `tests/` 算核心（预算闸恒误报）；放弃把 E2E 塞进产品源码目录躲统计（混淆分层与写域，见 `decisions/0006-fork-tests-outside-core-budget.md`） |
 
 ## 8 里程碑
 
@@ -187,7 +188,7 @@ updated: 2026-12-20
 
 | 要求 | 程度 | 说明 |
 |---|---|---|
-| 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005，白名单含 `hooks/` 后核心 3 文件 / 33 行；待上游发新 tag 时实跑 rebase |
+| 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
 | worktree 一等公民 | 部分 | CLI + ext.sqlite 最小实体 + 清理保护位已实测；扩展 RPC 路由、真实 server 启动端到端待 P1 首卡补齐 |
 | bot 一等公民 | 只给可见性 | 身份 / 家目录 / 信箱 / 唤醒回执 / 审批闸门的实体与接口已定，阶段二落规格与实现 |
 | agent team | 只给可见性 | 角色 md / 临时编队 / 任务板 / 回执升级的实体与接口已定，阶段二落规格与实现 |
@@ -201,6 +202,7 @@ updated: 2026-12-20
 | 独立 `ext.sqlite` + 白名单预算闸 | 每次跟上游 rebase 都会在迁移编号与核心改动上冲突；超预算无人拦 |
 | 保护位真源与派生清单约定 | 两处表示漂移后，清理误删或保护失效 |
 | 白名单含 `hooks/`（决策 0005） | 每次同步预算闸都误报 4 文件 / 705 行，闸失效 |
+| 白名单含 `tests/`（决策 0006） | 每次同步预算闸把 fork 自建 L4 测试误算成核心改动，报 15 文件 / 601 行，闸失效 |
 | 审批队列 | bot 第一次执行破坏性写操作就无闸门直接生效 |
 | 角色 md + 临时编队回执 | team 退化成一次性拼 thread，失败无人升级 |
 | 5 条关键交互原则 + `DESIGN.md` | P4 界面各自造风格，验收无统一基准 |
