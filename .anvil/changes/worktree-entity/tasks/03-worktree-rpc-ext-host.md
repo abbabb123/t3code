@@ -18,7 +18,7 @@
 
 **Blocked by:** 01、02
 
-**Status:** done（实现者自证绿，待独立验收）
+**Status:** done
 
 - 已对齐：目标 User Story #2、#3、#4 · spec 功能点「扩展 RPC 管理 worktree」「CLI 与 RPC 共享 stateDir 与路径规范化」· 不变量「扩展 RPC 共享面守卫」「核心路由单点注册」
 - [x] 先写红 → 实现 → 转绿：`apps/server/src/ext/server.test.ts` 用真实 `HttpRouter` 挂 `extRpcRouteLayer`，覆盖 6 个方法成功信封、`worktree.create` 幂等、update null 清空；贴命令、输出末段与退出码。

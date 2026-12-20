@@ -16,7 +16,7 @@
 
 **Blocked by:** None（可立即开始）
 
-**Status:** done（实现者自证绿，待独立验收）
+**Status:** done
 
 - 已对齐：目标 User Story #1、#4 · spec 功能点「查看 worktree 详情」· 不变量「CLI 与 RPC 共用 service」「stateDir 唯一 owner」
 - [x] 先写红 → 实现 → 转绿：`packages/ext/src/service/worktree.test.ts` 覆盖真实 temp stateDir 下 add 幂等、带尾斜杠/realpath 路径规范化、show 返回完整记录、未登记路径 typed error、保护清单与 `protected` 列同步；贴命令、输出末段与退出码。

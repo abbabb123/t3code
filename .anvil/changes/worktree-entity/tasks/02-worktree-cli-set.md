@@ -16,7 +16,7 @@
 
 **Blocked by:** 01
 
-**Status:** done（实现者自证绿，待独立验收）
+**Status:** done
 
 - 已对齐：目标 User Story #1 · spec 功能点「修改 worktree 归属与父子」
 - [x] 先写红 → 实现 → 转绿：`packages/ext/src/service/worktree.test.ts` 覆盖 set 后 `parentId` / `owner` 更新且其他字段不变、`--parent ""` 清空为 null、省略字段保持、`--label ""` 抛 `WorktreeValidationError` 且库中记录不变、未登记路径抛 `WorktreeNotFoundError`；贴命令、输出末段与退出码。
