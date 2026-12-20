@@ -18,7 +18,7 @@
 
 **Status:** done
 
-- 已对齐：目标 User Story #1、#4 · spec 功能点「查看 worktree 详情」· 不变量「CLI 与 RPC 共用 service」「stateDir 唯一 owner」
+- 已对齐：目标 User Story #1、#4 · spec 功能点「查看 worktree 详情」「删除登记记录」「路径规范化与非法输入」· 不变量「CLI 与 RPC 共用 service」「stateDir 唯一 owner」
 - [x] 先写红 → 实现 → 转绿：`packages/ext/src/service/worktree.test.ts` 覆盖真实 temp stateDir 下 add 幂等、带尾斜杠/realpath 路径规范化、show 返回完整记录、未登记路径 typed error、保护清单与 `protected` 列同步；贴命令、输出末段与退出码。
 - [x] `apps/server/src/ext/cli.test.ts`：`t3 ext worktree add <p> --base-dir <tmp>` 后 `show <p> --json --base-dir <tmp>` 输出完整对象；未登记路径非零退出并含 `worktree not found`；既有 list/add/protect/unprotect/rm 行为不回归。
 - [x] 否定断言：同一现存路径分别用带尾斜杠、相对形式执行 CLI `add` / `show` 命中同一记录且只落一行；CLI 不直接 import `store/sqlite.ts` 的业务函数，stateDir 由 `deriveServerPaths` 推导。

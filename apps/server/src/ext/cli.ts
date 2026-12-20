@@ -1,5 +1,5 @@
 /**
- * 扩展层薄接线（原型）：ext 的 CLI 子命令树 `t3 ext worktree list|add|show|protect|unprotect|rm`。
+ * 扩展层薄接线（原型）：ext 的 CLI 子命令树 `t3 ext worktree list|add|show|set|protect|unprotect|rm`。
  * 核心只在 binCli.ts 注册一个懒加载入口；业务逻辑与存储都在 packages/ext。
  * CLI 不直接触碰 store：stateDir 由 core-config.deriveServerPaths 推导，业务规则走 worktree-service。
  */
