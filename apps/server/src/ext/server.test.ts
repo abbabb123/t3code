@@ -397,3 +397,156 @@ it.effect("unexpected service failures map to 500 internal_error with the envelo
     assert.equal(body.error.code, "internal_error");
   }),
 );
+
+it.effect("read-scoped token can call worktree.list (200 positive read path)", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const read = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope] });
+
+    const response = yield* rpcPost(client, baseUrl, read.token, {
+      method: "worktree.list",
+      params: {},
+    });
+    assert.equal(response.status, 200);
+    const body = (yield* response.json) as RpcSuccess;
+    const records = (body.result as { worktrees: WorktreeRecord[] }).worktrees;
+    assert.isArray(records);
+  }),
+);
+
+it.effect("create persists projectId/parentId/owner and list/get read them", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const worktreePath = makeWorktreePath();
+
+    const created = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.create",
+      params: {
+        path: worktreePath,
+        projectId: "proj_1",
+        parentId: "wt_parent",
+        owner: "bot_y",
+      },
+    });
+    assert.equal(created.status, 200);
+    const createdBody = (yield* created.json) as RpcSuccess;
+    const createdRecord = createdBody.result as WorktreeRecord;
+    assert.equal(createdRecord.projectId, "proj_1");
+    assert.equal(createdRecord.parentId, "wt_parent");
+    assert.equal(createdRecord.owner, "bot_y");
+
+    const fetched = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.get",
+      params: { path: worktreePath },
+    });
+    const fetchedBody = (yield* fetched.json) as RpcSuccess;
+    const fetchedRecord = fetchedBody.result as WorktreeRecord;
+    assert.equal(fetchedRecord.projectId, "proj_1");
+    assert.equal(fetchedRecord.parentId, "wt_parent");
+    assert.equal(fetchedRecord.owner, "bot_y");
+  }),
+);
+
+it.effect("update sets then clears parentId and keeps other fields", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const worktreePath = makeWorktreePath();
+
+    yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.create",
+      params: { path: worktreePath, owner: "bot_y" },
+    });
+
+    const setParent = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.update",
+      params: { path: worktreePath, parentId: "wt_child" },
+    });
+    const setParentBody = (yield* setParent.json) as RpcSuccess;
+    assert.equal((setParentBody.result as WorktreeRecord).parentId, "wt_child");
+    assert.equal((setParentBody.result as WorktreeRecord).owner, "bot_y");
+
+    const clearParent = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.update",
+      params: { path: worktreePath, parentId: null },
+    });
+    const clearParentBody = (yield* clearParent.json) as RpcSuccess;
+    assert.equal((clearParentBody.result as WorktreeRecord).parentId, null);
+    assert.equal((clearParentBody.result as WorktreeRecord).owner, "bot_y");
+  }),
+);
+
+it.effect("protect with false clears the protected flag", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const worktreePath = makeWorktreePath();
+
+    yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.create",
+      params: { path: worktreePath },
+    });
+    yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.protect",
+      params: { path: worktreePath, protected: true },
+    });
+
+    const unprotect = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.protect",
+      params: { path: worktreePath, protected: false },
+    });
+    assert.equal(unprotect.status, 200);
+    const body = (yield* unprotect.json) as RpcSuccess;
+    assert.equal((body.result as WorktreeRecord).protected, false);
+  }),
+);
+
+it.effect("array body, empty method, null/array params are rejected as 400", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+
+    const arrayBody = yield* client.execute(
+      HttpClientRequest.post("/ext/rpc").pipe(
+        HttpClientRequest.setHeaders({ authorization: `Bearer ${operate.token}` }),
+        HttpClientRequest.setBody(HttpBody.text("[1,2,3]", "application/json")),
+      ),
+    );
+    assert.equal(arrayBody.status, 400);
+    const arrayBodyJson = (yield* arrayBody.json) as RpcFailure;
+    assert.equal(arrayBodyJson.error.code, "invalid_request");
+
+    const emptyMethod = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "",
+      params: {},
+    });
+    assert.equal(emptyMethod.status, 400);
+    const emptyMethodBody = (yield* emptyMethod.json) as RpcFailure;
+    assert.equal(emptyMethodBody.error.code, "invalid_request");
+
+    const nullParams = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.list",
+      params: null,
+    });
+    assert.equal(nullParams.status, 400);
+    const nullParamsBody = (yield* nullParams.json) as RpcFailure;
+    assert.equal(nullParamsBody.error.code, "invalid_request");
+
+    const arrayParams = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.list",
+      params: [],
+    });
+    assert.equal(arrayParams.status, 400);
+    const arrayParamsBody = (yield* arrayParams.json) as RpcFailure;
+    assert.equal(arrayParamsBody.error.code, "invalid_request");
+  }),
+);

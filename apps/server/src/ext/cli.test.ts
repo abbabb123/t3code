@@ -1,4 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
@@ -234,6 +236,107 @@ it.effect("set with an empty label exits non-zero and leaves the record unchange
     const lines = yield* TestConsole.logLines;
     const record = JSON.parse(lines.at(-1)) as WorktreeRecord;
     assert.equal(record.label, "Demo");
+    process.exitCode = 0;
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("T3CODE_HOME selects the base directory when --base-dir is omitted", () => {
+  const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-cli-home-"));
+  const worktreePath = NodeFS.realpathSync(
+    NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-wt-")),
+  );
+  const envLayer = Layer.mergeAll(
+    NodeServices.layer,
+    NodeCrypto.layer,
+    NetService.layer,
+    FetchHttpClient.layer,
+    ConfigProvider.layer(ConfigProvider.fromEnv({ env: { T3CODE_HOME: baseDir } })),
+  );
+  return Effect.gen(function* () {
+    yield* runExt(["worktree", "add", worktreePath]);
+    yield* runExt(["worktree", "list"]);
+    const lines = yield* TestConsole.logLines;
+    assert.include(lines.at(-1) ?? "", worktreePath);
+  }).pipe(Effect.provide(Layer.merge(envLayer, Layer.fresh(TestConsole.layer))));
+});
+
+it.effect("list --json records the protected flag and text output tags protected/normal", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+
+    yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
+    yield* runExt(["worktree", "protect", worktreePath, "--base-dir", baseDir]);
+
+    yield* runExt(["worktree", "list", "--json", "--base-dir", baseDir]);
+    let lines = yield* TestConsole.logLines;
+    const jsonList = JSON.parse(lines.at(-1)) as { worktrees: WorktreeRecord[] };
+    assert.equal(jsonList.worktrees[0]?.protected, true);
+
+    yield* runExt(["worktree", "list", "--base-dir", baseDir]);
+    lines = yield* TestConsole.logLines;
+    assert.include(lines.at(-1) ?? "", "protected");
+
+    yield* runExt(["worktree", "unprotect", worktreePath, "--base-dir", baseDir]);
+    yield* runExt(["worktree", "list", "--base-dir", baseDir]);
+    lines = yield* TestConsole.logLines;
+    assert.include(lines.at(-1) ?? "", "normal");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("set --project passes projectId through and non-json set prints id and path", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+
+    yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir, "--label", "Demo"]);
+    yield* runExt([
+      "worktree",
+      "set",
+      worktreePath,
+      "--base-dir",
+      baseDir,
+      "--project",
+      "proj_x",
+    ]);
+
+    let lines = yield* TestConsole.logLines;
+    const setText = lines.at(-1) ?? "";
+    assert.include(setText, worktreePath);
+
+    yield* runExt(["worktree", "show", worktreePath, "--json", "--base-dir", baseDir]);
+    lines = yield* TestConsole.logLines;
+    const record = JSON.parse(lines.at(-1)) as WorktreeRecord;
+    assert.equal(record.projectId, "proj_x");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
+it.effect("protect/unprotect/rm on an unregistered path exits non-zero with worktree not found", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const missing = `${baseDir}/does-not-exist`;
+
+    yield* runExt(["worktree", "protect", missing, "--base-dir", baseDir]);
+    assert.equal(process.exitCode, 1);
+    let errors = yield* TestConsole.errorLines;
+    assert.include(errors.join("\n"), "worktree not found");
+
+    yield* runExt(["worktree", "unprotect", missing, "--base-dir", baseDir]);
+    assert.equal(process.exitCode, 1);
+    errors = yield* TestConsole.errorLines;
+    assert.include(errors.join("\n"), "worktree not found");
+
+    yield* runExt(["worktree", "rm", missing, "--base-dir", baseDir]);
+    assert.equal(process.exitCode, 1);
+    errors = yield* TestConsole.errorLines;
+    assert.include(errors.join("\n"), "worktree not found");
     process.exitCode = 0;
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );

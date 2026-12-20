@@ -278,4 +278,52 @@ describe("worktree-service", () => {
       store.close();
     }
   });
+
+  it("expands ~ and ~/ against the real home directory", () => {
+    const stateDir = makeStateDir();
+    const sub = NodePath.join(NodeOS.homedir(), `t3-wt-home-${process.pid}`);
+    NodeFS.mkdirSync(sub, { recursive: true });
+    try {
+      const child = createWorktree(stateDir, { path: `~/${NodePath.basename(sub)}` });
+      expect(child.path).toEqual(NodeFS.realpathSync(sub));
+
+      const home = createWorktree(stateDir, { path: "~" });
+      expect(home.path).toEqual(NodeFS.realpathSync(NodeOS.homedir()));
+    } finally {
+      NodeFS.rmdirSync(sub);
+    }
+  });
+
+  it("empty and whitespace-only paths are rejected with WorktreeValidationError", () => {
+    const stateDir = makeStateDir();
+    expect(() => createWorktree(stateDir, { path: "" })).toThrow(WorktreeValidationError);
+    expect(() => createWorktree(stateDir, { path: "   " })).toThrow(WorktreeValidationError);
+
+    const created = createWorktree(stateDir, { path: makeWorktreePath() });
+    expect(() => updateWorktree(stateDir, "", { owner: "bot_y" })).toThrow(
+      WorktreeValidationError,
+    );
+    expect(() => updateWorktree(stateDir, "   ", { owner: "bot_y" })).toThrow(
+      WorktreeValidationError,
+    );
+    expect(listWorktrees(stateDir).length).toEqual(1);
+  });
+
+  it("store updateWorktree with an empty patch leaves the record unchanged", () => {
+    const stateDir = makeStateDir();
+    const created = createWorktree(stateDir, {
+      path: makeWorktreePath(),
+      label: "Demo",
+      projectId: "p1",
+    });
+
+    const store = openExtStore(stateDir);
+    try {
+      const unchanged = storeUpdateWorktree(store, created.path, {});
+      expect(unchanged?.label).toEqual("Demo");
+      expect(unchanged?.projectId).toEqual("p1");
+    } finally {
+      store.close();
+    }
+  });
 });

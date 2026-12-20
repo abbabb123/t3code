@@ -26,5 +26,5 @@
 
 证据（串行真实临时 stateDir，未 mock 自身代码；命令在仓库根 `~/ai/t3code` 执行）：
 
-- `node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts` → 退出码 `0`，末段 `Tests  15 passed (15)`（含 set 更新 / null 清空 / 省略保持 / 空 label 拒绝用例）。
-- `node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts` → 退出码 `0`，末段 `Tests  7 passed (7)`（含 `set` 父子 / 归属 / 空串清空与 `--label ""` 拒绝用例）。
+- `node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts` → 退出码 `0`，末段 `Tests  18 passed (18)`（含 set 更新 / null 清空 / 省略保持 / 空 label 拒绝用例）。
+- `node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts` → 退出码 `0`，末段 `Tests  11 passed (11)`（含 `set` 父子 / 归属 / 空串清空与 `--label ""` 拒绝用例）。

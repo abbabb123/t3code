@@ -4,19 +4,22 @@
 
 ```
 cd ~/ai/t3code
-node_modules/.bin/vp test run apps/server/src/ext/server.test.ts \
-  packages/ext/src/service/worktree.test.ts \
-  apps/server/src/ext/cli.test.ts
+node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts
+node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts
+node_modules/.bin/vp test run apps/server/src/ext/server.test.ts
+node_modules/.bin/vp test run apps/server/src/ext/ext-rpc.e2e.test.ts
 ```
 
-## 输出末段
+## 输出末段（串行，逐条退出码 `0`）
 
 ```
-Test Files  3 passed (3)
-     Tests  32 passed (32)
+service  Tests  18 passed (18)
+cli      Tests  11 passed (11)
+server   Tests  15 passed (15)
+e2e      Tests   4 passed (4)
 ```
 
-分文件计数：service `worktree.test.ts` 15 · cli `cli.test.ts` 7 · server `server.test.ts` 10。三条命令退出码均为 `0`。
+分文件计数：service `worktree.test.ts` 18 · cli `cli.test.ts` 11 · server `server.test.ts` 15 · e2e `ext-rpc.e2e.test.ts` 4，合计 48 passed，四条命令退出码均为 `0`。
 
 ## 覆盖矩阵（对照卡 03 验收清单）
 
@@ -65,6 +68,8 @@ Test Files  3 passed (3)
 
 - vm 无 TypeScript binary，effect-tsgo 类型诊断未跑；类型检查需在装齐依赖的环境补做。
 - 本卡实现者自证绿，不等于独立验收通过；验收需独立子 Agent 复核。
+- 认证侧 `isServerAuthInternalError`（500 `internal_error`）与兜底 `Effect.catch` 两条分支：要在真环境触发须替换认证边界实现（注入内部错误），按「不 mock 自身代码」规则本批未替身；service 侧未预期异常的 500 信封由「unexpected service failures map to 500」用例覆盖。
+- L4 E2E 实现落在 `apps/server/src/ext/ext-rpc.e2e.test.ts`（随 server 项目解析 `@effect/platform-node` 等依赖，真实监听端口 + 真实 HTTP 走 401 / 403 / 200 / 404）；`tests/e2e/ext-rpc.e2e.test.ts` 为 anchor 闸锚点登记与用例转发件。根项目 runner 不解析 server 包的隔离 `node_modules`，转发件在根项目下不直接执行；真实用例以上述 server 项目文件为准，`sh tools/anchor-check.sh` 退出码 `0`（worktree 9 功能点 / 1 有 E2E，无无名 / 孤儿 / 空段）。
 
 ## 提交阻塞（待在有 tsgo 平台二进制的环境提交）
 
@@ -74,6 +79,5 @@ vm 预提交闸（lint-staged → `effect-tsgo vp lint`）解析不到可选平�
 “Unable to resolve @effect/tsgo-linux-x64 / native TypeScript package”，pre-commit 以 code 1 失败。
 未使用 `--no-verify` 绕过闸。
 
-- 12 个改动文件已 `git add` 入暂存区（index 保留），HEAD 仍为 `7e597c3e4d`，未产生提交。
-- 待提交全量补丁：`.anvil/changes/worktree-entity/evidence/worktree-entity-impl.patch`（12 文件，相对 HEAD，可 `git apply` / `git am`；补丁本身不入暂存）。
-- 需在装齐 tsgo 平台二进制（macOS mini 对应 darwin 包）与原生 TypeScript 的环境复跑三件套回归后提交，或经授权走闸豁免。
+- vm 工作区未提交，HEAD 仍为 `7e597c3e4d`；本轮增量补丁相对基线 `FETCH_HEAD 0dab980ca8`，见 `.anvil/changes/worktree-entity/evidence/worktree-entity-round3.patch`（仅含本轮补测 / E2E / 计数同步，不含源码与规格回退）。
+- 需在装齐 tsgo 平台二进制（macOS mini 对应 darwin 包）与原生 TypeScript 的环境复跑回归后提交，或经授权走闸豁免；提交时保证测试文件与最后代码改动同提交或更晚（新鲜度闸 B2）。
