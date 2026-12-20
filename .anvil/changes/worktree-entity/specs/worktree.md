@@ -19,6 +19,18 @@ updated: 2026-12-20
 >
 > 机器判据在 `hooks/commit-msg` 提交闸、`fork/sync.sh` 核心改动预算检查（≤5 文件 / ≤200 行）与独立复核 / 批末复核。
 
+## 改 · 功能点「删除登记记录」
+
+**改后**（原「执行 `rm <path>` → 输出 `removed`（`--json` 为 `{ removed: true }`），`list` 与保护清单均不再含它；未登记路径输出 `not found`」→）：
+
+> 执行 `rm <path>` → 已登记输出 `removed`（`--json` 为 `{ removed: true }`），`list` 与保护清单均不再含它；未登记路径非零退出并输出 `worktree not found`
+
+## 改 · 功能点「路径规范化与非法输入」
+
+**改后**（原「带尾斜杠的现存路径执行 `add` / `protect` → 归一后命中同一记录；空路径报错 `worktree path must not be empty`；未登记路径执行 `protect` 报错 `worktree not found in ext.sqlite`」→）：
+
+> 带尾斜杠的现存路径执行 `add` / `protect` → 归一后命中同一记录；空路径报错 `worktree path must not be empty`；未登记路径执行 `protect` / `unprotect` 非零退出并输出 `worktree not found`
+
 ## 新增 · 功能点「查看 worktree 详情」
 
 - 做什么：按路径查看单个 worktree 的完整字段
