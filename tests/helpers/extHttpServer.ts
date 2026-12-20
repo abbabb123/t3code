@@ -1,0 +1,151 @@
+// L4 真进程 HTTP 辅助：把真实入口打包后拉起独立 Node 子进程 `serve`，
+// 经真实监听端口走 POST /ext/rpc；token 由真实 CLI 子进程签发，与服务共享同一临时 base-dir。
+// 不导入仓库业务模块、不 mock 自身代码；子进程与临时目录/产物在测试结束后清理。
+import * as NodeFS from "node:fs";
+import * as Net from "node:net";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import * as NodeURL from "node:url";
+
+const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
+export const REPO_ROOT = NodePath.resolve(here, "..", "..");
+export const SERVER_CWD = NodePath.join(REPO_ROOT, "apps/server");
+const BIN_ENTRY = NodePath.join(SERVER_CWD, "src/bin.ts");
+export const BUNDLE_PATH = NodePath.join(SERVER_CWD, "dist", "t3-e2e-bin.mjs");
+
+const READY_TIMEOUT_MS = 90_000;
+const CLI_TIMEOUT_MS = 30_000;
+
+function resolveEsbuildBin(): string {
+  const direct = NodePath.join(REPO_ROOT, "node_modules/.bin/esbuild");
+  if (NodeFS.existsSync(direct)) return direct;
+  const pnpmRoot = NodePath.join(REPO_ROOT, "node_modules/.pnpm");
+  if (NodeFS.existsSync(pnpmRoot)) {
+    for (const dir of NodeFS.readdirSync(pnpmRoot).filter((d) => /^esbuild@/.test(d))) {
+      const bin = NodePath.join(pnpmRoot, dir, "node_modules/esbuild/bin/esbuild");
+      if (NodeFS.existsSync(bin)) return bin;
+    }
+  }
+  throw new Error("esbuild binary not found under node_modules");
+}
+
+/** 打包真实入口到仓库内 dist；外部包保持 external，运行时从 apps/server/node_modules 解析。 */
+export function bundleEntry(): string {
+  NodeFS.mkdirSync(NodePath.dirname(BUNDLE_PATH), { recursive: true });
+  const esbuild = resolveEsbuildBin();
+  const run = spawnSync(
+    esbuild,
+    [
+      BIN_ENTRY,
+      "--bundle",
+      "--platform=node",
+      "--format=esm",
+      "--packages=external",
+      "--target=node22",
+      `--outfile=${BUNDLE_PATH}`,
+    ],
+    { cwd: REPO_ROOT, encoding: "utf8", timeout: 120_000 },
+  );
+  if ((run.status ?? 1) !== 0) {
+    throw new Error(`esbuild bundle failed (exit ${run.status}): ${(run.stderr ?? "").slice(-500)}`);
+  }
+  return BUNDLE_PATH;
+}
+
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const s = Net.createServer();
+    s.listen(0, "127.0.0.1", () => {
+      const port = (s.address() as Net.AddressInfo).port;
+      s.close(() => resolve(port));
+    });
+  });
+}
+
+export interface LiveServer {
+  readonly proc: ChildProcess;
+  readonly baseUrl: string;
+  readonly baseDir: string;
+  readonly port: number;
+  kill(): void;
+}
+
+async function post(baseUrl: string, token: string | undefined, body: unknown) {
+  const res = await fetch(`${baseUrl}/ext/rpc`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify(body),
+  });
+  return { status: res.status, body: (await res.text()) as string };
+}
+
+/** 拉起 serve 子进程并轮询到 HTTP 就绪（503 starting 期间持续重试）。 */
+export async function startServe(baseDir: string): Promise<LiveServer> {
+  const port = await freePort();
+  const proc = spawn(
+    process.execPath,
+    [BUNDLE_PATH, "serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir, "--no-browser"],
+    { cwd: SERVER_CWD, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  proc.stdout.on("data", () => {});
+  proc.stderr.on("data", () => {});
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  const readyDeadline = Date.now() + READY_TIMEOUT_MS;
+  const poll = async (): Promise<LiveServer> => {
+    const r = await post(baseUrl, undefined, { method: "worktree.list", params: {} }).catch((e) => ({
+      status: 0,
+      body: String(e),
+    }));
+    const starting = r.status === 0 || (r.status === 503 && r.body.includes("starting"));
+    if (!starting) {
+      return {
+        proc,
+        baseUrl,
+        baseDir,
+        port,
+        kill() {
+          proc.kill("SIGTERM");
+        },
+      };
+    }
+    if (Date.now() > readyDeadline) throw new Error(`serve did not become ready within ${READY_TIMEOUT_MS}ms`);
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    return poll();
+  };
+  return poll();
+}
+
+/** 经真实 CLI 子进程签发 scoped bearer token，写入与服务共享的 base-dir。 */
+export function issueToken(baseDir: string, scopes: ReadonlyArray<string>): string {
+  const args = [
+    "--experimental-transform-types",
+    BIN_ENTRY,
+    "auth",
+    "session",
+    "issue",
+    "--base-dir",
+    baseDir,
+    "--token-only",
+    ...scopes.flatMap((scope) => ["--scope", scope] as const),
+  ];
+  const run = spawnSync(process.execPath, args, { cwd: SERVER_CWD, encoding: "utf8", timeout: CLI_TIMEOUT_MS });
+  if ((run.status ?? 1) !== 0) {
+    throw new Error(`auth session issue failed (exit ${run.status}): ${(run.stderr ?? "").slice(-500)}`);
+  }
+  return (run.stdout ?? "").trim();
+}
+
+export function removeBaseDir(baseDir: string): void {
+  NodeFS.rmSync(baseDir, { recursive: true, force: true });
+}
+
+/** 清理打包产物；测试结束必须调用。 */
+export function removeBundle(): void {
+  NodeFS.rmSync(BUNDLE_PATH, { force: true });
+}
+
+export function makeBaseDir(): string {
+  return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-http-"));
+}

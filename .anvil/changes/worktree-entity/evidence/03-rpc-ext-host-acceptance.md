@@ -19,20 +19,20 @@ service  Tests  18 passed (18)
 cli      Tests  14 passed (14)
 server   Tests  15 passed (15)
 e2e(进程内) Tests 4 passed (4)
-L4 子进程 8 个用例全部通过（tests/e2e/*.e2e.test.ts）
+L4 子进程 9 例全部通过：CLI 8 例 + 真进程 HTTP 1 例（tests/e2e/*.e2e.test.ts）
 anchor    worktree 9 / 8 / 1，exit 0
 ```
 
-分文件计数：service `worktree.test.ts` 18 · cli `cli.test.ts` 14 · server `server.test.ts` 15 · 进程内 `ext-rpc.e2e.test.ts` 4 · 独立子进程 L4 8 例。
+分文件计数：service `worktree.test.ts` 18 · cli `cli.test.ts` 14 · server `server.test.ts` 15 · 进程内 `ext-rpc.e2e.test.ts` 4 · 独立子进程 L4 9 例（CLI 8 + 真进程 HTTP 1）。
 
 ## 新鲜度闸 B2（测试不旧于最后代码改动）
 
 ```
-stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts packages/ext/src/store/sqlite.ts tests/helpers/extCliHelper.ts tests/e2e/*.e2e.test.ts
+stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts packages/ext/src/store/sqlite.ts tests/helpers/*.ts tests/e2e/*.e2e.test.ts
 ```
 
 - 本轮未改业务源码；最后源码改动为基线 `worktree.ts` 15:52、`sqlite.ts` 15:52、`cli.ts` 15:53、`server.ts` 16:00。
-- 本轮测试/辅助件 mtime 均晚于上述源码（cli.test 16:27、server.test 16:22、进程内 e2e 16:34、helper 16:32、L4 八件 16:36）；service 测试 16:40 已对齐到源码之后。
+- 本轮测试/辅助件 mtime 均晚于上述源码：cli.test 16:27、server.test 16:22、进程内 e2e 16:34；本轮新增 `ext-rpc-http.e2e.test.ts` 17:16、`extHttpServer.ts` 17:17；service 测试已对齐到源码之后。
 - 上述各套件本轮复跑退出码均为 `0`（见上「输出末段」），anchor 闸 `exit 0`。
 
 ## 覆盖矩阵（对照卡 03 验收清单）
@@ -68,6 +68,18 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 - 覆盖 8 个可由外部 CLI 驱动的功能点：登记 worktree · 重复登记同一路径幂等 · 列出 worktree · 设保护位并写入清单 · 取消保护位并移出清单 · 删除登记记录 · 扩展状态独立落库 · 路径规范化与非法输入。
 - 进程内 `apps/server/src/ext/ext-rpc.e2e.test.ts` 仅为 L3 进程内 HTTP 装配（非 L4 真进程），覆盖 401 / 403 / 200 / 404；其相对导入已修正为 `../...`。
 
+### 真进程 HTTP L4（`tests/e2e/ext-rpc-http.e2e.test.ts`，辅助件 `tests/helpers/extHttpServer.ts`）
+
+- 打包：esbuild 把真实入口 `apps/server/src/bin.ts` bundle 到仓库内 `apps/server/dist/t3-e2e-bin.mjs`（`--bundle --platform=node --format=esm --packages=external --target=node22`；`--target=node22` 降级 `await using`，否则报 `SyntaxError: Unexpected identifier 'field2'`；dist 已被 gitignore）。
+- 起服：从 `apps/server` cwd 拉起独立子进程 `node dist/t3-e2e-bin.mjs serve --host 127.0.0.1 --port <free> --base-dir <tmp> --no-browser`；冷启动迁移期回 503 `starting`，轮询到 HTTP 就绪（≤90s）。
+- token：真实 CLI 子进程 `node --experimental-transform-types apps/server/src/bin.ts auth session issue --base-dir <tmp> --scope <scope> --token-only` 签发，与服务共享同一临时 base-dir 的会话库。
+- 断言（同一真进程、一轮真实请求）：
+  - 无认证 `POST /ext/rpc` `worktree.list` → HTTP 401，错误码 `unauthenticated`。
+  - 只读 token（`orchestration:read`）调写方法 `worktree.create` → HTTP 403，错误码 `insufficient_scope`。
+  - 读+操作 token（`orchestration:read` + `orchestration:operate`）调 `worktree.list` → HTTP 200，`ok:true`，`result.worktrees` 为数组（list 要求 read scope，故 200 会话同时带 read 与 operate）。
+- 清理：结束 SIGTERM 杀掉自身拉起的子进程，删除临时 base-dir、worktree 临时目录与 `dist/t3-e2e-bin.mjs`；显式 `--base-dir` 未在 `$HOME/.t3` 留下新条目。
+- 命令与结果：`node_modules/.bin/vp test run tests/e2e/ext-rpc-http.e2e.test.ts` → `Test Files 1 passed (1)`、`Tests 1 passed (1)`，退出码 `0`。
+
 ## 豁免五栏（未由外部入口驱动 / 不可无替身触发）
 
 | 功能点 / 分支 | 理由 | 影响面 | 待批准者 | 日期 |
@@ -76,7 +88,6 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 | `server.ts:189` `isServerAuthInternalError` 500→`internal_error` | 真环境触发须让认证边界抛出内部错误；不替换 auth 边界实现无法构造，按「不 mock 自身代码」未替身 | 该错误映射分支；service 侧未预期异常 500 信封已由既有用例覆盖 | 独立验收官 | 2026-12-20 |
 | `server.ts:197` 兜底 `Effect.catch` 500→`internal_error` | 同上，兜底分支只在认证链抛非预期错误时进入，无替身不可触发 | 该兜底分支；其余 500 信封路径已覆盖 | 独立验收官 | 2026-12-20 |
 | `cli.ts:67` `baseDirIsExplicit` 恒 false 变异 | 该标志仅在 `devUrl !== undefined` 时切换 `dev`/`userdata` 子目录（`config.ts:153-156`）；ext CLI 不传 devUrl，两种取值在 ext 路径下无可观测差异 | ext CLI 路径；带 devUrl 的服务端路径不在本批 | 独立验收官 | 2026-12-20 |
-| `serve` 全量子进程 HTTP L4（401/403/200/写 200） | vm 下 `node --experimental-transform-types src/bin.ts serve` 加载服务大图后抛 `SyntaxError: Unexpected identifier 'field'`，进程不监听端口（实测 HTTP 000、日志无监听行）；缺可运行的 TS 构建产物，无法在本子进程起完整 HTTP 服务 | 仅服务端全量起进程这一 L4 形态；进程内 401/403/200/404 断言在 L3 文件保留 | 独立验收官 | 2026-12-20 |
 
 ## 413 判定实现要点
 
@@ -106,7 +117,7 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 ## 环境限制与提交现状
 
 - vm 无 TypeScript 原生 binary，effect-tsgo 类型诊断未跑；类型检查需在装齐依赖的环境补做。
-- 基线 `FETCH_HEAD=509a7d73cd`（mini 已推）。vm 工作区相对该基线的本轮增量补丁见
-  `.anvil/changes/worktree-entity/evidence/worktree-entity-round4.patch`（仅含本轮补测 / 子进程 L4 / 计数同步与豁免说明，不含源码与规格回退）。
+- 基线 `FETCH_HEAD=88c1a53d84`（round4 已推 fork/main）。vm 工作区相对该基线的本轮增量补丁见
+  `.anvil/changes/worktree-entity/evidence/worktree-entity-round5.patch`（仅含本轮真进程 HTTP 用例 / 辅助件 / 计数与豁免说明同步，不含源码与规格回退）。
 - 提交闸：vm 预提交闸（lint-staged → `effect-tsgo vp lint`）解析不到 linux tsgo 平台包与原生 TypeScript，未用 `--no-verify` 绕过；需在装齐依赖的环境复跑回归后提交，提交时保证测试文件与最后代码改动同提交或更晚（新鲜度闸 B2）。
 - 本卡实现者自证绿，不等于独立验收通过；验收需独立子 Agent 复核。
