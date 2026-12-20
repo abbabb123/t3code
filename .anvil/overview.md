@@ -86,8 +86,8 @@ updated: 2026-12-21
 - 推翻：packages/ext 不能独立承载 effect CLI；核心清理保护位不能在外层提前 return（证据见下条）
   - **「packages/ext 可独立承载 effect CLI 命令」被推翻**：`packages/ext` 不是 workspace 包，直接 import `effect` 解析失败 → CLI 命令树放到白名单 `apps/server/src/ext/cli.ts` 做薄接线，领域模型与存储仍留在 `packages/ext`（不改安装依赖）。
   - **「核心清理里在外层提前 return 保护」被推翻**：外层提前返回会丢失 `cleanWorktrees` 的 `{waiting, kept}` 返回值，清理运行时报错 → 保护判断必须放进内层 `Effect.gen` 中走 `keep("protected")`。
-- 待验：扩展自有 RPC 路由挂真实 server；定向类型检查（证据见下条）
-  - **扩展自有 RPC 路由与真实 server 启动**：`apps/server/src/ext/server.ts` 及 server 启动注册尚未落，起真实 server 调扩展接口这条端到端还没跑（当前由 CLI + 真实清理测试覆盖底座）。
+- 待验：定向类型检查（证据见下条）
+  - **扩展 RPC 路由挂真实 server：已验。** `POST /ext/rpc` 经真实 server 子进程 HTTP 打通（L4 9 例），进程内 `ext-rpc.e2e` 4 例；合计 67 passed（service 21 · cli 16 · server 17 · 进程内 4 · L4 9）；anchor-check `worktree 9 / 8 / 1`；gate accept 8 / 0。
   - **定向类型检查**：根 `vp run check` 因 marketing 未装 astro 失败，`effect-tsgo` 缺平台二进制 `@effect/tsgo-linux-x64` 未跑通；当前以 vitest 运行与 CLI 冒烟为实测证据。
 
 ## 6 逻辑 / 架构 / 技术
@@ -118,9 +118,9 @@ updated: 2026-12-21
 
 | 口子 | 一句话用途 | 契约详见 |
 |---|---|---|
-| `t3 ext worktree / bot / team` CLI 命令组 | owner 与脚本管理三类能力的命令行入口，经 `binCli` 单点注册 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
-| 扩展自有 RPC 路由 | 客户端与 Web 调扩展能力的 RPC 入口，经 `ext-host` 单点注册 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
-| 核心清理保护位 | 核心清理谓词读扩展保护清单，跳过受保护 worktree | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
+| `t3 ext worktree / bot / team` CLI 命令组 | owner 与脚本管理三类能力的命令行入口，经 `binCli` 单点注册 | `.anvil/specs/worktree/design.md`（worktree 命令面） |
+| 扩展自有 RPC 路由 | 客户端与 Web 调扩展能力的 RPC 入口，经 `ext-host` 单点注册 | `.anvil/specs/worktree/design.md`（RPC 方法表与信封） |
+| 核心清理保护位 | 核心清理谓词读扩展保护清单，跳过受保护 worktree | `.anvil/specs/worktree/design.md`（保护清单与清理契约） |
 | `EventSinkV2.stream` | 扩展只读订阅原生 thread / run 事件，用于唤醒与回执 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
 | `OrchestratorV2.dispatch` | 扩展派消息、起临时 thread、传工具覆盖等原生写入口 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
 
@@ -133,8 +133,8 @@ updated: 2026-12-21
 | `worktree` | worktree 业务域：实体管理、父子 / 归属 / 保护位与清理保护语义；内部按 domain → store → service 单向分层 |
 | `bot` | bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层 |
 | `team` | team 业务域：角色 md 解析、一次性编队、任务板、worker 回执与失败升级；内部同向分层 |
-| `ext-store` | 扩展库基础件：`ext.sqlite` 连接、建表、事务与受保护清单同步，不承载业务语义 |
-| `ext-host` | 扩展启动与生命周期：打开独立库、注册扩展 RPC 路由与 CLI 入口 |
+| `ext-store` | 扩展库基础件：`ext.sqlite` 连接、建表、低层读写与受保护清单派生，不承载业务语义 |
+| `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证 / scope / params 校验 / 方法分发与错误映射，业务规则走 worktree-service，不直读写 store |
 | `core-bridge` | 只经核心公开面（`EventSinkV2.stream` / `OrchestratorV2.dispatch`）对接的适配层，隔离核心类型 |
 | `ext-cli` | CLI 命令树薄接线（`apps/server/src/ext/`），不承载业务逻辑 |
 | `ext-web` | P4 前端入口（侧栏三分区与 thread 标记，`apps/web/src/ext/`），只走 RPC |
@@ -158,7 +158,7 @@ updated: 2026-12-21
 
 | 期 | 终点（做到什么算这期完了） | 状态 |
 |---|---|---|
-| P1 | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | 进行中（原型已跑通 CLI + 清理保护位；RPC 路由与真实 server 端到端待补） |
+| P1 | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | worktree 切片已完成（CLI / RPC 建改父子归属保护位、清理保护位、真实 server 端到端已验）；fork 同步链路待上游 stable tag 实跑 rebase |
 | P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 未开始 |
 | P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方 | 未开始 |
 | P4 | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用 | 未开始 |
@@ -171,7 +171,6 @@ updated: 2026-12-21
 | 风险 | 扩展 RPC 路由、CLI 注册点仍会碰核心文件 | 只在预算内单点注册、不写业务；超过 ≤5 文件 / ≤200 行即停下改用公开面 |
 | 风险 | 云主机 `effect-tsgo` 缺平台二进制，类型检查未跑通 | 不静音绕过；当前以真实测试覆盖并记入第 5 章「待验」，写码前在可跑通环境补跑 |
 | 风险 | 云主机沙箱不长期保留、且无 GitHub 凭据 | 改完立即本地提交，导出补丁回 mini `git am` 后推送 `fork/main` |
-| 风险 | 扩展自有 RPC 路由挂真实 server 的端到端还没验 | P1 认域后作为首个垂直切片补齐并做真实 server 冒烟 |
 | 开口项 | P1–P3 是否挂 T3 原生 MCP 工具 | 暂不挂（会多改 3 个核心文件、超预算）；留作后继单点注册能力，单独评估 |
 | 开口项 | P4 界面的具体范围（侧栏分区内的字段与 thread 标记细表） | 阶段二认域时按 `DESIGN.md` 第 4、5 节展开，不在阶段一细化 |
 | 开口项 | 类型检查工具链补齐方式（修 linux 平台二进制 / 换检查入口） | 阶段二写码前定，当前不阻塞认域 |
@@ -189,7 +188,7 @@ updated: 2026-12-21
 | 要求 | 程度 | 说明 |
 |---|---|---|
 | 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
-| worktree 一等公民 | 部分 | CLI + ext.sqlite 最小实体 + 清理保护位已实测；扩展 RPC 路由、真实 server 启动端到端待 P1 首卡补齐 |
+| worktree 一等公民 | 完整 | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`） |
 | bot 一等公民 | 只给可见性 | 身份 / 家目录 / 信箱 / 唤醒回执 / 审批闸门的实体与接口已定，阶段二落规格与实现 |
 | agent team | 只给可见性 | 角色 md / 临时编队 / 任务板 / 回执升级的实体与接口已定，阶段二落规格与实现 |
 | Web 入口（P4） | 只给可见性 | `DESIGN.md` 已定布局与组件约束，界面未实现 |
@@ -213,3 +212,4 @@ updated: 2026-12-21
 - r2 2026-12-19 阶段一定稿（UI 基线沿用上游 + 布局参考 Orca；原型实测结论；技术栈与模块边界定稿；决策 0003/0004）
 - r3 2026-12-19 阶段一出口修订（清理模板残留与 DESIGN 值重复；白名单补 `hooks/` 并记决策 0005；核心预算改为实测 3 文件 / 33 行；补保护位数据流、既有影响、解决程度与砍到不能再砍）
 - r4 2026-12-20 出口评审收口（第 2 章第 6 条写明元约束⑤部分不适用及替代读取路径；跟随上游解决程度改为「部分（待实跑）」）
+- r5 2026-12-21 worktree 切片交付并归档：67 passed（service 21 · cli 16 · server 17 · 进程内 4 · L4 9）；变异 24 杀 + 3 豁免；核心预算 4 文件 / 35 行；红队验收通过（blocking 0 · nit 4）；归档路径 `.anvil/changes/archive/2026-12-21-worktree-entity/`
