@@ -46,7 +46,7 @@ function makeBaseDir(): string {
 }
 
 function makeWorktreePath(): string {
-  return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-rpc-wt-"));
+  return NodeFS.realpathSync(NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-rpc-wt-")));
 }
 
 function layerAuthFor(config: Layer.Layer<ServerConfig.ServerConfig, never, never>) {

@@ -30,7 +30,9 @@ it.effect("add then show --json returns the full record", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
 
     yield* runExt([
       "worktree",
@@ -78,7 +80,9 @@ it.effect("protect/unprotect/rm round-trip through the service", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
 
     yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
 
@@ -109,7 +113,9 @@ it.effect("trailing slash and relative forms resolve to the same record", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
     const relative = NodePath.relative(process.cwd(), worktreePath);
 
     yield* runExt(["worktree", "add", `${worktreePath}/`, "--base-dir", baseDir]);
@@ -129,7 +135,9 @@ it.effect("set updates parent/owner and keeps other fields", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
 
     yield* runExt([
       "worktree",
@@ -168,7 +176,9 @@ it.effect("set updates label/project and clears nullable fields with empty strin
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
 
     yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
     yield* runExt([
@@ -210,7 +220,9 @@ it.effect("set with an empty label exits non-zero and leaves the record unchange
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
 
     yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir, "--label", "Demo"]);
     yield* runExt(["worktree", "set", worktreePath, "--base-dir", baseDir, "--label", ""]);

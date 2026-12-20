@@ -26,4 +26,7 @@
 - [x] 删除零调用函数：`git grep -n "readProtectedManifest" -- packages/ext/src apps/server/src` 无命中，`packages/ext/src/store/sqlite.ts` 不再导出该函数；核心清理现有保护位测试仍通过。
 - [x] 不变量/红线验收：`git diff` 核对 `packages/ext/src/domain/worktree.ts` 实体字段语义未改；`ext_worktree` 表列与约束不变且不新增核心迁移，`apps/server/src/storageCleanup.ts` 与 `statev2.sqlite` 未被写入或修改（测试断言建库后的表结构与当前 SCHEMA 逐列一致）。
 
-证据：service 14 + cli 7 用例随三件套回归全绿（31 passed）。
+证据（串行真实临时 stateDir，未 mock 自身代码；命令在仓库根 `~/ai/t3code` 执行）：
+
+- `node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts` → 退出码 `0`，末段 `Tests  15 passed (15)`。
+- `node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts` → 退出码 `0`，末段 `Tests  7 passed (7)`。

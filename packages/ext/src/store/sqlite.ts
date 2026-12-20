@@ -183,7 +183,7 @@ export function updateWorktreeProtection(
     .prepare("UPDATE ext_worktree SET protected = ? WHERE path = ?")
     .run(protectedFlag ? 1 : 0, worktreePath);
   const hit = Number(result.changes) > 0;
-  if (hit) writeProtectionManifest(store);
+  writeProtectionManifest(store);
   return hit;
 }
 
@@ -198,6 +198,6 @@ export function deleteWorktreeRecord(
     .prepare("DELETE FROM ext_worktree WHERE path = ?")
     .run(worktreePath);
   const hit = Number(result.changes) > 0;
-  if (hit) writeProtectionManifest(store);
+  writeProtectionManifest(store);
   return hit;
 }

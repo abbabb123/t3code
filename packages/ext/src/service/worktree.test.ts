@@ -89,6 +89,20 @@ describe("worktree-service", () => {
     expect(unprotectedManifest).not.toContain(record.path);
   });
 
+  it("removing a protected worktree drops it from the manifest", () => {
+    const stateDir = makeStateDir();
+    const worktreePath = makeWorktreePath();
+    const record = createWorktree(stateDir, { path: worktreePath });
+    const manifestPath = NodePath.join(stateDir, "ext", "protected-worktrees.txt");
+
+    setWorktreeProtected(stateDir, record.path, true);
+    expect(NodeFS.readFileSync(manifestPath, "utf8")).toContain(record.path);
+
+    removeWorktree(stateDir, record.path);
+    expect(NodeFS.readFileSync(manifestPath, "utf8")).not.toContain(record.path);
+    expect(listWorktrees(stateDir).length).toEqual(0);
+  });
+
   it("an empty label is rejected and leaves no record", () => {
     const stateDir = makeStateDir();
     const worktreePath = makeWorktreePath();

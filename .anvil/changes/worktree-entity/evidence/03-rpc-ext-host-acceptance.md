@@ -13,10 +13,10 @@ node_modules/.bin/vp test run apps/server/src/ext/server.test.ts \
 
 ```
 Test Files  3 passed (3)
-     Tests  31 passed (31)
+     Tests  32 passed (32)
 ```
 
-分文件计数：service `worktree.test.ts` 14 · cli `cli.test.ts` 7 · server `server.test.ts` 10。
+分文件计数：service `worktree.test.ts` 15 · cli `cli.test.ts` 7 · server `server.test.ts` 10。三条命令退出码均为 `0`。
 
 ## 覆盖矩阵（对照卡 03 验收清单）
 

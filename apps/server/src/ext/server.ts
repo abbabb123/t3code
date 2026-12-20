@@ -108,6 +108,10 @@ function asStringOrNull(value: unknown): string | null {
   return value === null ? null : typeof value === "string" ? value : null;
 }
 
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
 function callService(
   method: string,
   stateDir: string,
@@ -118,20 +122,18 @@ function callService(
       return { worktrees: listWorktrees(stateDir) };
     case "worktree.get":
       return getWorktree(stateDir, asString(params.path));
-    case "worktree.create":
+    case "worktree.create": {
+      const projectId = asOptionalString(params.projectId);
+      const parentId = asOptionalString(params.parentId);
+      const owner = asOptionalString(params.owner);
       return createWorktree(stateDir, {
         path: asString(params.path),
         ...(params.label !== undefined ? { label: asString(params.label) } : {}),
-        ...(params.projectId !== undefined
-          ? { projectId: asStringOrNull(params.projectId) }
-          : {}),
-        ...(params.parentId !== undefined
-          ? { parentId: asStringOrNull(params.parentId) }
-          : {}),
-        ...(params.owner !== undefined
-          ? { owner: asStringOrNull(params.owner) }
-          : {}),
+        ...(projectId !== undefined ? { projectId } : {}),
+        ...(parentId !== undefined ? { parentId } : {}),
+        ...(owner !== undefined ? { owner } : {}),
       });
+    }
     case "worktree.update":
       return updateWorktree(stateDir, asString(params.path), {
         ...(params.label !== undefined ? { label: asString(params.label) } : {}),

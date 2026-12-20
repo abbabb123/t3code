@@ -24,4 +24,7 @@
 - [x] 否定断言：`ext-store.updateWorktree` 不做空 label 校验/幂等/默认值决策，这些规则只由 `worktree-service` 抛出；CLI 无 store 直连。
 - [x] 不变量/红线验收：`git diff` 核对 `packages/ext/src/domain/worktree.ts` 实体字段语义未改、`ext_worktree` schema 列与约束未改。
 
-证据：service 14 + cli 7 用例随三件套回归全绿（31 passed）。
+证据（串行真实临时 stateDir，未 mock 自身代码；命令在仓库根 `~/ai/t3code` 执行）：
+
+- `node_modules/.bin/vp test run packages/ext/src/service/worktree.test.ts` → 退出码 `0`，末段 `Tests  15 passed (15)`（含 set 更新 / null 清空 / 省略保持 / 空 label 拒绝用例）。
+- `node_modules/.bin/vp test run apps/server/src/ext/cli.test.ts` → 退出码 `0`，末段 `Tests  7 passed (7)`（含 `set` 父子 / 归属 / 空串清空与 `--label ""` 拒绝用例）。
