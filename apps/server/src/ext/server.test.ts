@@ -310,6 +310,42 @@ it.effect("malformed params are rejected before reaching the service", () =>
   }),
 );
 
+it.effect("missing and wrongly typed required params are rejected with 400 before the service", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+
+    const missingPath = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.create",
+      params: { label: "Demo" },
+    });
+    assert.equal(missingPath.status, 400);
+    const missingBody = (yield* missingPath.json) as RpcFailure;
+    assert.equal(missingBody.error.code, "invalid_request");
+    assert.include(missingBody.error.message, "path is required");
+
+    const nonStringPath = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.get",
+      params: { path: 123 },
+    });
+    assert.equal(nonStringPath.status, 400);
+    const nonStringBody = (yield* nonStringPath.json) as RpcFailure;
+    assert.equal(nonStringBody.error.code, "invalid_request");
+    assert.include(nonStringBody.error.message, "path must be a string");
+
+    const nonNullField = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "worktree.update",
+      params: { path: makeWorktreePath(), projectId: 123 },
+    });
+    assert.equal(nonNullField.status, 400);
+    const nonNullBody = (yield* nonNullField.json) as RpcFailure;
+    assert.equal(nonNullBody.error.code, "invalid_request");
+    assert.include(nonNullBody.error.message, "projectId must be a string or null");
+  }),
+);
+
 it.effect("requests over 1 MiB are rejected with 413 before the handler", () =>
   Effect.gen(function* () {
     const { auth, client, baseUrl } = yield* serveExtRpc;

@@ -60,6 +60,26 @@ it.effect("add then show --json returns the full record", () =>
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
+it.effect("add without a label falls back to the path basename and leaves owner/projectId null", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+    const worktreePath = yield* fs.realPath(
+      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+    );
+
+    yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
+    yield* runExt(["worktree", "show", worktreePath, "--json", "--base-dir", baseDir]);
+
+    const lines = yield* TestConsole.logLines;
+    const record = JSON.parse(lines.at(-1)) as WorktreeRecord;
+    assert.equal(record.path, worktreePath);
+    assert.equal(record.label, NodePath.basename(worktreePath));
+    assert.equal(record.owner, null);
+    assert.equal(record.projectId, null);
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
 it.effect("show on an unregistered path exits non-zero with worktree not found", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

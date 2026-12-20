@@ -38,6 +38,41 @@ describe("worktree-service", () => {
     expect(records[0]?.path).toEqual(NodeFS.realpathSync(worktreePath));
   });
 
+  it("a second create does not overwrite the existing record's fields", () => {
+    const stateDir = makeStateDir();
+    const worktreePath = makeWorktreePath();
+
+    const first = createWorktree(stateDir, {
+      path: worktreePath,
+      label: "Demo",
+      owner: "bot_a",
+    });
+    const second = createWorktree(stateDir, {
+      path: `${worktreePath}/`,
+      label: "Other",
+      owner: "bot_b",
+    });
+
+    expect(second.id).toEqual(first.id);
+    const fetched = getWorktree(stateDir, worktreePath);
+    expect(fetched.label).toEqual("Demo");
+    expect(fetched.owner).toEqual("bot_a");
+  });
+
+  it("create and update trim surrounding whitespace from a non-blank label", () => {
+    const stateDir = makeStateDir();
+    const worktreePath = makeWorktreePath();
+
+    const created = createWorktree(stateDir, {
+      path: worktreePath,
+      label: "  Demo  ",
+    });
+    expect(created.label).toEqual("Demo");
+
+    const updated = updateWorktree(stateDir, created.path, { label: "  New  " });
+    expect(updated.label).toEqual("New");
+  });
+
   it("getWorktree returns the full recorded fields", () => {
     const stateDir = makeStateDir();
     const worktreePath = makeWorktreePath();
