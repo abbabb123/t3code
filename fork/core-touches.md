@@ -20,6 +20,8 @@
 
 **P1 worktree 切片收口实测（`834a842fab`）：4 个文件 / 35 行** —— 上述 3 个文件合计 33 行 + `apps/server/src/server.ts`（+2，`extRpcRouteLayer` import 与 `layerMakeRoutes` 注册）；`tests/e2e/` 与 `tests/helpers/` 为 fork 自建 L4 测试目录（上游 `v0.1.17` 不存在 `tests/`），按决策 0006 不计核心预算。
 
+**P2 bot + P3 team 合并收口实测（2026-12-21）：核心触点仍 4 个文件 / 35 行，新增 0 行** —— bot 与 team 只改 ext 写域内的 `packages/ext/src/store/sqlite.ts`（追加 ext_bot / ext_team 表建表 hook）、`apps/server/src/ext/cli.ts` 与 `apps/server/src/ext/server.ts`（方法表 / service 分支 / 错误映射），核心 `apps/server/src/server.ts`、`binCli.ts`、`storageCleanup*` 无 diff、核心代码无 bot / team 字样。
+
 ## 五个假设的核实结果
 
 ### 1. 编排引擎的 turn 起止事件是否已对外可订阅 — 是，0 核心改动

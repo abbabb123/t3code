@@ -89,6 +89,7 @@ updated: 2026-12-21
 - 待验：定向类型检查（证据见下条）
   - **扩展 RPC 路由挂真实 server：已验。** `POST /ext/rpc` 经真实 server 子进程 HTTP 打通（L4 9 例），进程内 `ext-rpc.e2e` 4 例；合计 67 passed（service 21 · cli 16 · server 17 · 进程内 4 · L4 9）；anchor-check `worktree 9 / 8 / 1`；gate accept 8 / 0。
   - **定向类型检查**：根 `vp run check` 因 marketing 未装 astro 失败，`effect-tsgo` 缺平台二进制 `@effect/tsgo-linux-x64` 未跑通；当前以 vitest 运行与 CLI 冒烟为实测证据。
+  - **P2 bot + P3 team 合并验收（fork/main 3f5635e827 基线合并）**：合并树（worktree + bot + team 三域，共享底座 cli.ts / server.ts / sqlite.ts / extCliHelper.ts 已合并接线）串行套锁复跑 23 个测试文件 **135 passed / 0 failed**：service 52（worktree 21 · bot 18 · team 13）· server ext 进程内 65（cli 16 · server 17 · ext-rpc 4 · bot-cli 6 · bot-server 9 · team-cli 5 · team-server 8）· L4 真子进程 18（既有 worktree 9 · bot-identity 5 · bot-rpc-http 1 · team-form 2 · team-rpc-http 1）；`remove-worktree` 与 `team-rpc-http` 真进程均真绿；核心文件零改动、核心预算仍 4 文件 / 35 行。类型检查因缺 astro / `@effect/tsgo-linux-x64` 仍未跑通（兜底 plain tsc 非权威，不作绿证）。
 
 ## 6 逻辑 / 架构 / 技术
 
@@ -159,8 +160,8 @@ updated: 2026-12-21
 | 期 | 终点（做到什么算这期完了） | 状态 |
 |---|---|---|
 | P1 | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | worktree 切片已完成（CLI / RPC 建改父子归属保护位、清理保护位、真实 server 端到端已验）；fork 同步链路待上游 stable tag 实跑 rebase |
-| P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 未开始 |
-| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方 | 未开始 |
+| P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 切片已完成并合并（身份/家目录/记忆文件/信箱/唤醒回执/六类写操作审批闸门；CLI + RPC；合并树 135 passed；核心唤醒回流对接 `core-bridge` 留后继） |
+| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方 | 切片已完成并合并（角色 md 解析校验、一次性编队、任务板状态机、回执与失败/超时/缺回执升级、终态收口；CLI + RPC；合并树 135 passed；成员调度执行器 seam 接核心调度留后继） |
 | P4 | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用 | 未开始 |
 
 ## 9 风险与开口项
@@ -174,6 +175,8 @@ updated: 2026-12-21
 | 开口项 | P1–P3 是否挂 T3 原生 MCP 工具 | 暂不挂（会多改 3 个核心文件、超预算）；留作后继单点注册能力，单独评估 |
 | 开口项 | P4 界面的具体范围（侧栏分区内的字段与 thread 标记细表） | 阶段二认域时按 `DESIGN.md` 第 4、5 节展开，不在阶段一细化 |
 | 开口项 | 类型检查工具链补齐方式（修 linux 平台二进制 / 换检查入口） | 阶段二写码前定，当前不阻塞认域 |
+| 开口项 | bot 唤醒 / 回执与 team 成员派活接核心 `core-bridge`（`OrchestratorV2.dispatch` / `EventSinkV2.stream`） | P2/P3 切片只落扩展层状态机与落盘（bot 唤醒写 outbox 文件、team 留执行器 seam），核心调度对接留后继切片 |
+| 开口项 | `bot.update` 仅 RPC 暴露，CLI 无 update 子命令 | 留后继补齐或保持 RPC-only |
 
 **对既有判据与文件的影响**
 
@@ -189,8 +192,8 @@ updated: 2026-12-21
 |---|---|---|
 | 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
 | worktree 一等公民 | 完整 | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`） |
-| bot 一等公民 | 只给可见性 | 身份 / 家目录 / 信箱 / 唤醒回执 / 审批闸门的实体与接口已定，阶段二落规格与实现 |
-| agent team | 只给可见性 | 角色 md / 临时编队 / 任务板 / 回执升级的实体与接口已定，阶段二落规格与实现 |
+| bot 一等公民 | 完整（切片内） | 身份 / 家目录 / 记忆文件 / 信箱 / 唤醒回执 / 审批闸门经 CLI 与 RPC 可用，真实测试覆盖；核心 `core-bridge` 事件回流留后继 |
+| agent team | 完整（切片内） | 角色 md / 一次性编队 / 任务板 / 回执与失败升级 / 终态收口经 CLI 与 RPC 可用，真实测试覆盖；成员调度执行器接核心留后继 |
 | Web 入口（P4） | 只给可见性 | `DESIGN.md` 已定布局与组件约束，界面未实现 |
 
 **砍到不能再砍**
@@ -213,3 +216,5 @@ updated: 2026-12-21
 - r3 2026-12-19 阶段一出口修订（清理模板残留与 DESIGN 值重复；白名单补 `hooks/` 并记决策 0005；核心预算改为实测 3 文件 / 33 行；补保护位数据流、既有影响、解决程度与砍到不能再砍）
 - r4 2026-12-20 出口评审收口（第 2 章第 6 条写明元约束⑤部分不适用及替代读取路径；跟随上游解决程度改为「部分（待实跑）」）
 - r5 2026-12-21 worktree 切片交付并归档：67 passed（service 21 · cli 16 · server 17 · 进程内 4 · L4 9）；变异 24 杀 + 3 豁免；核心预算 4 文件 / 35 行；红队验收通过（blocking 0 · nit 4）；归档路径 `.anvil/changes/archive/2026-12-21-worktree-entity/`
+- r6 2026-12-21 team 切片交付（工作树内，未归档）：临时编队 / 角色 md / 任务板 / 回执与升级 / 终态收口；进程内 84 passed（team 26 + 既有 58）、CLI 真子进程 e2e 2 passed；HTTP L4 受本机 serve 启动挂起阻塞待复测；变更夹 `.anvil/changes/team-entity/`
+- r7 2026-12-21 P2 bot + P3 team 合并落 fork/main：两线 patch 依次落到 3f5635e827，共享底座 cli.ts / server.ts / sqlite.ts / extCliHelper.ts 手工合并并保留 worktree 全部功能；合并树串行 23 文件 135 passed / 0 failed（含 P2 remove-worktree e2e 与 P3 team-rpc-http HTTP L4 e2e 复测真绿）；独立子 Agent 交叉验收；变更夹 `.anvil/changes/bot-entity/` 与 `.anvil/changes/team-entity/`；核心预算仍 4 文件 / 35 行

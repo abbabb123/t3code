@@ -8,6 +8,7 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 
 import type { WorktreeRecord } from "../domain/worktree.ts";
+import { execTeamSchema } from "./team.ts";
 
 export interface ExtPaths {
   readonly dir: string;
@@ -40,6 +41,40 @@ CREATE TABLE IF NOT EXISTS ext_worktree (
   owner TEXT,
   protected INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ext_bot (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  role TEXT,
+  model TEXT,
+  tools_json TEXT NOT NULL DEFAULT '[]',
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ext_bot_message (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT NOT NULL,
+  direction TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  status TEXT NOT NULL,
+  text TEXT NOT NULL,
+  reply_to_id TEXT,
+  thread_id TEXT,
+  wakeup_state TEXT,
+  receipt_at TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS ext_bot_approval (
+  id TEXT PRIMARY KEY,
+  bot_id TEXT,
+  op_type TEXT NOT NULL,
+  target TEXT NOT NULL,
+  payload TEXT,
+  status TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  decided_at TEXT
 )
 `;
 
@@ -49,6 +84,7 @@ export function openExtStore(stateDir: string): ExtStore {
   const db = new NodeSqlite.DatabaseSync(paths.db);
   db.exec("PRAGMA journal_mode = WAL");
   db.exec(SCHEMA);
+  execTeamSchema(db);
   return { paths, db, close: () => db.close() };
 }
 

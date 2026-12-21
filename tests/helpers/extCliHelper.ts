@@ -48,6 +48,34 @@ export function runExtWorktree(args: ReadonlyArray<string>, baseDir: string): Ex
   };
 }
 
+/** 跑一条 `t3 ext bot <args...>`，真实子进程；stderr 隔离不混入断言。 */
+export function runExtBot(args: ReadonlyArray<string>, baseDir: string): ExtCliResult {
+  const proc = spawnSync(
+    process.execPath,
+    ["--experimental-transform-types", binEntry, "ext", "bot", ...args, "--base-dir", baseDir],
+    { cwd: serverCwd, encoding: "utf8", input: undefined, timeout: 30_000 },
+  );
+  return {
+    exit: proc.status ?? 1,
+    stdout: (proc.stdout ?? "").trim(),
+    stderr: (proc.stderr ?? "").trim(),
+  };
+}
+
+/** 跑一条 `t3 ext team <args...>`，真实子进程；stderr 隔离不混入断言。 */
+export function runExtTeam(args: ReadonlyArray<string>, baseDir: string): ExtCliResult {
+  const proc = spawnSync(
+    process.execPath,
+    ["--experimental-transform-types", binEntry, "ext", "team", ...args, "--base-dir", baseDir],
+    { cwd: serverCwd, encoding: "utf8", input: undefined, timeout: 30_000 },
+  );
+  return {
+    exit: proc.status ?? 1,
+    stdout: (proc.stdout ?? "").trim(),
+    stderr: (proc.stderr ?? "").trim(),
+  };
+}
+
 export function removeBaseDir(baseDir: string): void {
   NodeFS.rmSync(baseDir, { recursive: true, force: true });
 }

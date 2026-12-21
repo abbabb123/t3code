@@ -25,8 +25,51 @@ import {
   WorktreeNotFoundError,
   WorktreeValidationError,
 } from "../../../../packages/ext/src/service/worktree.ts";
+import {
+  approveApproval,
+  archiveMessage,
+  createBot,
+  dispatchToBot,
+  getApprovalById,
+  getBotById,
+  listApprovalRecords,
+  listBotMemory,
+  listBotMessageRecords,
+  listBots,
+  markWaking,
+  rejectApproval,
+  rememberBot,
+  removeBot,
+  replyToBot,
+  submitApproval,
+  updateBotById,
+  withdrawApproval,
+  ApprovalInvalidStateError,
+  ApprovalNotFoundError,
+  BotMessageNotFoundError,
+  BotNotFoundError,
+  BotValidationError,
+} from "../../../../packages/ext/src/service/bot.ts";
+import type {
+  ApprovalStatus,
+  BotMessageStatus,
+} from "../../../../packages/ext/src/domain/bot.ts";
+import {
+  escalateTeam,
+  finishTeam,
+  formTeam,
+  getTeam,
+  listRoles,
+  listTeams,
+  submitReceipt,
+  updateTaskStatus,
+  TeamNotFoundError,
+  TeamRoleNotFoundError,
+  TeamRoleValidationError,
+  TeamValidationError,
+} from "../../../../packages/ext/src/service/team.ts";
 
-type ParamKind = "string" | "boolean" | "stringNull";
+type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray";
 
 interface ParamSpec {
   readonly kind: ParamKind;
@@ -72,6 +115,144 @@ const METHOD_TABLE: Readonly<Record<string, MethodEntry>> = {
     scope: AuthOrchestrationOperateScope,
     params: { path: { kind: "string" } },
   },
+  "bot.list": { scope: AuthOrchestrationReadScope, params: {} },
+  "bot.get": {
+    scope: AuthOrchestrationReadScope,
+    params: { botId: { kind: "string" } },
+  },
+  "bot.create": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      name: { kind: "string" },
+      role: { kind: "string", optional: true },
+      model: { kind: "string", optional: true },
+      tools: { kind: "stringArray", optional: true },
+    },
+  },
+  "bot.update": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      botId: { kind: "string" },
+      name: { kind: "string", optional: true },
+      role: { kind: "stringNull", optional: true },
+      model: { kind: "stringNull", optional: true },
+      tools: { kind: "stringArray", optional: true },
+    },
+  },
+  "bot.remove": {
+    scope: AuthOrchestrationOperateScope,
+    params: { botId: { kind: "string" } },
+  },
+  "bot.memory.list": {
+    scope: AuthOrchestrationReadScope,
+    params: { botId: { kind: "string" } },
+  },
+  "bot.memory.add": {
+    scope: AuthOrchestrationOperateScope,
+    params: { botId: { kind: "string" }, text: { kind: "string" } },
+  },
+  "bot.message.list": {
+    scope: AuthOrchestrationReadScope,
+    params: { botId: { kind: "string" }, status: { kind: "string", optional: true } },
+  },
+  "bot.message.dispatch": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      botId: { kind: "string" },
+      text: { kind: "string" },
+      threadId: { kind: "string", optional: true },
+    },
+  },
+  "bot.message.wake": {
+    scope: AuthOrchestrationOperateScope,
+    params: { botId: { kind: "string" }, messageId: { kind: "string" } },
+  },
+  "bot.message.reply": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      botId: { kind: "string" },
+      replyToId: { kind: "string" },
+      text: { kind: "string" },
+      threadId: { kind: "string", optional: true },
+    },
+  },
+  "bot.message.archive": {
+    scope: AuthOrchestrationOperateScope,
+    params: { botId: { kind: "string" }, messageId: { kind: "string" } },
+  },
+  "bot.approval.list": {
+    scope: AuthOrchestrationReadScope,
+    params: {
+      status: { kind: "string", optional: true },
+      botId: { kind: "string", optional: true },
+    },
+  },
+  "bot.approval.submit": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      opType: { kind: "string" },
+      target: { kind: "string" },
+      botId: { kind: "string", optional: true },
+      payload: { kind: "string", optional: true },
+    },
+  },
+  "bot.approval.get": {
+    scope: AuthOrchestrationReadScope,
+    params: { id: { kind: "string" } },
+  },
+  "bot.approval.approve": {
+    scope: AuthOrchestrationOperateScope,
+    params: { id: { kind: "string" } },
+  },
+  "bot.approval.reject": {
+    scope: AuthOrchestrationOperateScope,
+    params: { id: { kind: "string" } },
+  },
+  "bot.approval.withdraw": {
+    scope: AuthOrchestrationOperateScope,
+    params: { id: { kind: "string" } },
+  },
+  "team.roles": {
+    scope: AuthOrchestrationReadScope,
+    params: { projectDir: { kind: "string" } },
+  },
+  "team.list": { scope: AuthOrchestrationReadScope, params: {} },
+  "team.get": {
+    scope: AuthOrchestrationReadScope,
+    params: { teamId: { kind: "string" } },
+  },
+  "team.form": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      callerKind: { kind: "string" },
+      callerId: { kind: "string" },
+      projectDir: { kind: "string" },
+      members: { kind: "objectArray" },
+      tasks: { kind: "objectArray", optional: true },
+    },
+  },
+  "team.updateTask": {
+    scope: AuthOrchestrationOperateScope,
+    params: { teamId: { kind: "string" }, taskId: { kind: "string" }, status: { kind: "string" } },
+  },
+  "team.receipt": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      teamId: { kind: "string" },
+      memberId: { kind: "string" },
+      outcome: { kind: "string" },
+      summary: { kind: "string" },
+      artifacts: { kind: "stringArray", optional: true },
+    },
+  },
+  "team.escalate": {
+    scope: AuthOrchestrationOperateScope,
+    params: { teamId: { kind: "string" }, reason: { kind: "string" }, detail: { kind: "string" } },
+  },
+  "team.finish": {
+    scope: AuthOrchestrationOperateScope,
+    params: { teamId: { kind: "string" }, status: { kind: "string" } },
+  },
 };
 
 function validateParams(
@@ -95,6 +276,17 @@ function validateParams(
       typeof value !== "string"
     ) {
       errors.push(`${key} must be a string or null`);
+    } else if (
+      spec.kind === "stringArray" &&
+      (!Array.isArray(value) || value.some((item) => typeof item !== "string"))
+    ) {
+      errors.push(`${key} must be an array of strings`);
+    } else if (
+      spec.kind === "objectArray" &&
+      (!Array.isArray(value) ||
+        value.some((entry) => typeof entry !== "object" || entry === null || Array.isArray(entry)))
+    ) {
+      errors.push(`${key} must be an array of objects`);
     }
   }
   return errors;
@@ -110,6 +302,18 @@ function asStringOrNull(value: unknown): string | null {
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function asStringArray(value: unknown): ReadonlyArray<string> {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+}
+
+function asObjectArray(value: unknown): ReadonlyArray<Record<string, unknown>> {
+  if (!Array.isArray(value)) return [];
+  return value.filter(
+    (entry): entry is Record<string, unknown> =>
+      typeof entry === "object" && entry !== null && !Array.isArray(entry),
+  );
 }
 
 function callService(
@@ -156,6 +360,127 @@ function callService(
     case "worktree.remove":
       removeWorktree(stateDir, asString(params.path));
       return { removed: true };
+    case "bot.list":
+      return { bots: listBots(stateDir) };
+    case "bot.get":
+      return getBotById(stateDir, asString(params.botId));
+    case "bot.create":
+      return createBot(stateDir, {
+        name: asString(params.name),
+        ...(params.role !== undefined ? { role: asString(params.role) } : {}),
+        ...(params.model !== undefined ? { model: asString(params.model) } : {}),
+        ...(params.tools !== undefined ? { tools: asStringArray(params.tools) } : {}),
+      });
+    case "bot.update":
+      return updateBotById(stateDir, asString(params.botId), {
+        ...(params.name !== undefined ? { name: asString(params.name) } : {}),
+        ...(params.role !== undefined ? { role: asStringOrNull(params.role) } : {}),
+        ...(params.model !== undefined ? { model: asStringOrNull(params.model) } : {}),
+        ...(params.tools !== undefined ? { tools: asStringArray(params.tools) } : {}),
+      });
+    case "bot.remove":
+      removeBot(stateDir, asString(params.botId));
+      return { removed: true };
+    case "bot.memory.list":
+      return { notes: listBotMemory(stateDir, asString(params.botId)) };
+    case "bot.memory.add":
+      return { note: rememberBot(stateDir, asString(params.botId), asString(params.text)) };
+    case "bot.message.list":
+      return {
+        messages: listBotMessageRecords(
+          stateDir,
+          asString(params.botId),
+          asOptionalString(params.status) as BotMessageStatus | undefined,
+        ),
+      };
+    case "bot.message.dispatch":
+      return dispatchToBot(stateDir, asString(params.botId), {
+        text: asString(params.text),
+        ...(params.threadId !== undefined ? { threadId: asString(params.threadId) } : {}),
+      });
+    case "bot.message.wake":
+      return markWaking(stateDir, asString(params.botId), asString(params.messageId));
+    case "bot.message.reply":
+      return replyToBot(stateDir, asString(params.botId), {
+        replyToId: asString(params.replyToId),
+        text: asString(params.text),
+        ...(params.threadId !== undefined ? { threadId: asString(params.threadId) } : {}),
+      });
+    case "bot.message.archive":
+      return archiveMessage(stateDir, asString(params.botId), asString(params.messageId));
+    case "bot.approval.list":
+      return {
+        approvals: listApprovalRecords(stateDir, {
+          ...(params.status !== undefined
+            ? { status: asString(params.status) as ApprovalStatus }
+            : {}),
+          ...(params.botId !== undefined ? { botId: asString(params.botId) } : {}),
+        }),
+      };
+    case "bot.approval.submit":
+      return submitApproval(stateDir, {
+        opType: asString(params.opType),
+        target: asString(params.target),
+        ...(params.botId !== undefined ? { botId: asString(params.botId) } : {}),
+        ...(params.payload !== undefined ? { payload: asString(params.payload) } : {}),
+      });
+    case "bot.approval.get":
+      return getApprovalById(stateDir, asString(params.id));
+    case "bot.approval.approve":
+      return approveApproval(stateDir, asString(params.id));
+    case "bot.approval.reject":
+      return rejectApproval(stateDir, asString(params.id));
+    case "bot.approval.withdraw":
+      return withdrawApproval(stateDir, asString(params.id));
+    case "team.roles":
+      return listRoles(asString(params.projectDir));
+    case "team.list":
+      return { teams: listTeams(stateDir) };
+    case "team.get":
+      return getTeam(stateDir, asString(params.teamId));
+    case "team.form": {
+      const members = asObjectArray(params.members).map((member) => ({
+        roleName: asString(member.roleName),
+        ...(member.kind !== undefined ? { kind: asString(member.kind) } : {}),
+        ...(member.botId !== undefined ? { botId: asStringOrNull(member.botId) } : {}),
+      }));
+      const tasks = asObjectArray(params.tasks).map((task) => ({
+        title: asString(task.title),
+        ...(task.description !== undefined ? { description: asString(task.description) } : {}),
+        ...(task.roleName !== undefined ? { roleName: asString(task.roleName) } : {}),
+      }));
+      return formTeam(stateDir, {
+        callerKind: asString(params.callerKind),
+        callerId: asString(params.callerId),
+        projectDir: asString(params.projectDir),
+        members,
+        ...(params.tasks !== undefined ? { tasks } : {}),
+      });
+    }
+    case "team.updateTask":
+      return updateTaskStatus(
+        stateDir,
+        asString(params.teamId),
+        asString(params.taskId),
+        asString(params.status),
+      );
+    case "team.receipt":
+      return submitReceipt(stateDir, asString(params.teamId), asString(params.memberId), {
+        outcome: asString(params.outcome),
+        summary: asString(params.summary),
+        ...(params.artifacts !== undefined
+          ? { artifacts: params.artifacts as ReadonlyArray<string> }
+          : {}),
+      });
+    case "team.escalate":
+      return escalateTeam(
+        stateDir,
+        asString(params.teamId),
+        asString(params.reason),
+        asString(params.detail),
+      );
+    case "team.finish":
+      return finishTeam(stateDir, asString(params.teamId), asString(params.status));
   }
 }
 
@@ -249,6 +574,27 @@ const rpcHandler = Effect.gen(function* () {
       return errorResponse(404, "worktree_not_found", error.message);
     }
     if (error instanceof WorktreeValidationError) {
+      return errorResponse(400, "invalid_request", error.message);
+    }
+    if (error instanceof BotNotFoundError) {
+      return errorResponse(404, "bot_not_found", error.message);
+    }
+    if (error instanceof BotMessageNotFoundError) {
+      return errorResponse(404, "bot_message_not_found", error.message);
+    }
+    if (error instanceof ApprovalNotFoundError) {
+      return errorResponse(404, "approval_not_found", error.message);
+    }
+    if (error instanceof BotValidationError || error instanceof ApprovalInvalidStateError) {
+      return errorResponse(400, "invalid_request", error.message);
+    }
+    if (error instanceof TeamNotFoundError) {
+      return errorResponse(404, "team_not_found", error.message);
+    }
+    if (error instanceof TeamRoleNotFoundError) {
+      return errorResponse(404, "team_role_not_found", error.message);
+    }
+    if (error instanceof TeamValidationError || error instanceof TeamRoleValidationError) {
       return errorResponse(400, "invalid_request", error.message);
     }
     return errorResponse(500, "internal_error", "unexpected error");
