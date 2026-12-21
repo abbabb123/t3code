@@ -14,7 +14,7 @@ export const SERVER_CWD = NodePath.join(REPO_ROOT, "apps/server");
 const BIN_ENTRY = NodePath.join(SERVER_CWD, "src/bin.ts");
 export const BUNDLE_PATH = NodePath.join(SERVER_CWD, "dist", "t3-e2e-bin.mjs");
 
-const READY_TIMEOUT_MS = 90_000;
+const READY_TIMEOUT_MS = 240_000;
 const CLI_TIMEOUT_MS = 30_000;
 
 function resolveEsbuildBin(): string {
@@ -81,12 +81,30 @@ async function post(baseUrl: string, token: string | undefined, body: unknown) {
 }
 
 /** 拉起 serve 子进程并轮询到 HTTP 就绪（503 starting 期间持续重试）。 */
-export async function startServe(baseDir: string): Promise<LiveServer> {
+export async function startServe(
+  baseDir: string,
+  options?: { readonly devUrl?: string; readonly env?: NodeJS.ProcessEnv },
+): Promise<LiveServer> {
   const port = await freePort();
   const proc = spawn(
     process.execPath,
-    [BUNDLE_PATH, "serve", "--host", "127.0.0.1", "--port", String(port), "--base-dir", baseDir, "--no-browser"],
-    { cwd: SERVER_CWD, stdio: ["ignore", "pipe", "pipe"] },
+    [
+      BUNDLE_PATH,
+      "serve",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(port),
+      "--base-dir",
+      baseDir,
+      "--no-browser",
+      ...(options?.devUrl === undefined ? [] : ["--dev-url", options.devUrl]),
+    ],
+    {
+      cwd: SERVER_CWD,
+      stdio: ["ignore", "pipe", "pipe"],
+      ...(options?.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
+    },
   );
   proc.stdout.on("data", () => {});
   proc.stderr.on("data", () => {});
@@ -144,6 +162,29 @@ export function removeBaseDir(baseDir: string): void {
 /** 清理打包产物；测试结束必须调用。 */
 export function removeBundle(): void {
   NodeFS.rmSync(BUNDLE_PATH, { force: true });
+}
+
+/** 通过真实 CLI 子进程对运行中的 serve 执行命令（走 MCP/HTTP，不直接改库）。 */
+export function runCli(
+  baseDir: string,
+  args: ReadonlyArray<string>,
+  options?: { readonly env?: NodeJS.ProcessEnv; readonly allowExit?: ReadonlyArray<number> },
+): { readonly status: number; readonly stdout: string; readonly stderr: string } {
+  const run = spawnSync(
+    process.execPath,
+    ["--experimental-transform-types", BIN_ENTRY, ...args, "--base-dir", baseDir],
+    {
+      cwd: SERVER_CWD,
+      encoding: "utf8",
+      timeout: 120_000,
+      env: { ...process.env, ...options?.env },
+    },
+  );
+  const status = run.status ?? 1;
+  if (!(options?.allowExit ?? [0]).includes(status)) {
+    throw new Error(`cli ${args[0] ?? ""} failed (exit ${status}): ${(run.stderr ?? "").slice(-800)}`);
+  }
+  return { status, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
 }
 
 export function makeBaseDir(): string {

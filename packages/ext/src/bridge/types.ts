@@ -63,7 +63,7 @@ export interface CoreEventSource {
   subscribe(
     threadId: string,
     onEvent: (event: BridgeStoredEvent) => void,
-  ): () => void;
+  ): (() => void) | Promise<() => void>;
 }
 
 /** 扩展层业务侧依赖的核心桥接面。 */
@@ -73,6 +73,11 @@ export interface BotCoreBridge {
     threadId: string,
     onTerminal: (receipt: BridgeReceipt) => void,
   ) => Promise<() => void>;
+  /** 读取某次 run 最终 assistant 文本；缺失时业务侧回退到回执状态。 */
+  readonly readRunReplyText?: (
+    threadId: string,
+    runId: string | null,
+  ) => Promise<string | undefined>;
 }
 
 /** 核心运行时不可用（上下文里拿不到 OrchestratorV2 / EventSinkV2）。 */

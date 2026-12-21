@@ -83,9 +83,11 @@ import {
   TeamRoleNotFoundError,
   TeamRoleValidationError,
   TeamValidationError,
+  type TeamExecutor,
 } from "../../../../packages/ext/src/service/team.ts";
 import { scanTeamTimeouts, startTeamScanLoop } from "../../../../packages/ext/src/service/teamScan.ts";
 import { TeamExecutorError } from "../../../../packages/ext/src/service/teamWorker.ts";
+import { createCoreTeamExecutor } from "./teamCore.ts";
 
 type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray";
 
@@ -385,12 +387,18 @@ function buildCoreBridge(orchestrator: OrchestratorV2Shape): BotCoreBridge {
         ).then((result) => ({ sequence: result.sequence })),
     },
     eventSource: {
-      subscribe: (threadId, onEvent) => {
+      subscribe: async (threadId, onEvent) => {
         // OrchestratorV2.streamStoredEvents 内部即 EventSink.stream()；生产层只导出 OrchestratorV2，
-        // 不导出 EventSinkV2 标签，故按 threadId 在扩展侧过滤，语义与 sink.stream({ threadId }) 一致。
+        // 不导出 EventSinkV2 标签。该流会重放历史事件，先记录当前序列作为基线，只投递新事件，
+        // 避免上一轮 run 的终态被误当成此次唤醒的回执。
+        const baseline = await Effect.runPromise(
+          orchestrator.getThreadEventSequence(threadId as ThreadId),
+        );
         const fiber = Effect.runFork(
           orchestrator.streamStoredEvents.pipe(
-            Stream.filter((stored) => stored.event.threadId === threadId),
+            Stream.filter(
+              (stored) => stored.event.threadId === threadId && stored.sequence > baseline,
+            ),
             Stream.runForEach((stored) =>
               Effect.sync(() => onEvent(toBridgeStoredEvent(stored))),
             ),
@@ -400,6 +408,26 @@ function buildCoreBridge(orchestrator: OrchestratorV2Shape): BotCoreBridge {
           fiber.interruptUnsafe();
         };
       },
+    },
+    readRunReplyText: async (threadId, runId) => {
+      try {
+        const projection = await Effect.runPromise(
+          orchestrator.getThreadProjection(threadId as ThreadId),
+        );
+        const assistant = projection.messages
+          .filter(
+            (message) =>
+              message.role === "assistant" &&
+              !message.streaming &&
+              (runId === null || message.runId === runId),
+          )
+          .at(-1);
+        const text = assistant?.text.trim() ?? "";
+        return text.length > 0 ? text : undefined;
+      } catch (error) {
+        console.error("bot receipt projection read failed", error);
+        return undefined;
+      }
     },
   });
 }
@@ -411,11 +439,12 @@ function resolveCoreBridge(context: Context.Context<never>): BotCoreBridge | und
   return buildCoreBridge(orchestrator.value);
 }
 
-async function callService(
+export async function callService(
   method: string,
   stateDir: string,
   params: Record<string, unknown>,
   bridge: BotCoreBridge | undefined,
+  teamExecutor?: TeamExecutor,
 ): Promise<unknown> {
   switch (method) {
     case "worktree.list":
@@ -497,43 +526,57 @@ async function callService(
     case "bot.message.wake": {
       const botId = asString(params.botId);
       const messageId = asString(params.messageId);
-      void getWakeableMessage(stateDir, botId, messageId);
+      const wakeable = getWakeableMessage(stateDir, botId, messageId);
       if (bridge === undefined) {
         throw new BridgeCoreUnavailableError(
           "core orchestrator is not available in this runtime",
         );
       }
-      const message = await wakeViaBridge(stateDir, botId, messageId, bridge);
-      if (message.threadId !== null) {
-        let unsubscribe: (() => void) | undefined;
-        let settled = false;
-        void bridge
-          .subscribeRunReceipts(message.threadId, (receipt) => {
-            if (settled) return;
+      const threadId = wakeable.threadId;
+      let unsubscribe: (() => void) | undefined;
+      let settled = false;
+      let wakeFailed = false;
+      let releaseWaking: (() => void) | undefined;
+      const wakingGate = new Promise<void>((resolve) => {
+        releaseWaking = resolve;
+      });
+      if (threadId !== null) {
+        // 订阅必须在派发之前就位，否则运行很快结束时会漏掉终态事件。
+        try {
+          unsubscribe = await bridge.subscribeRunReceipts(threadId, (receipt) => {
+            if (settled || wakeFailed) return;
             settled = true;
-            try {
-              recordBridgeReply(
-                stateDir,
-                botId,
-                messageId,
-                String(receipt.output ?? receipt.status),
-                message.threadId ?? undefined,
-              );
-            } catch (error) {
-              console.error("bot receipt write-back failed", error);
-            } finally {
-              queueMicrotask(() => unsubscribe?.());
-            }
-          })
-          .then((stop) => {
-            unsubscribe = stop;
-            if (settled) stop();
-          })
-          .catch((error) => {
-            console.error("bot receipt subscription failed", error);
+            void (async () => {
+              // 回执可能早于 markWaking 到达；等信箱状态落定为 waking 后再写回复。
+              await wakingGate;
+              try {
+                if (wakeFailed) return;
+                const text =
+                  (await bridge.readRunReplyText?.(threadId, receipt.runId)) ??
+                  String(receipt.output ?? receipt.status);
+                recordBridgeReply(stateDir, botId, messageId, text, threadId);
+              } catch (error) {
+                console.error("bot receipt write-back failed", error);
+              } finally {
+                unsubscribe?.();
+              }
+            })();
           });
+        } catch (error) {
+          console.error("bot receipt subscription failed", error);
+        }
       }
-      return message;
+      try {
+        const result = await wakeViaBridge(stateDir, botId, messageId, bridge);
+        releaseWaking?.();
+        return result;
+      } catch (error) {
+        wakeFailed = true;
+        settled = true;
+        releaseWaking?.();
+        unsubscribe?.();
+        throw error;
+      }
     }
     case "bot.message.reply":
       return replyToBot(stateDir, asString(params.botId), {
@@ -584,13 +627,17 @@ async function callService(
         ...(task.description !== undefined ? { description: asString(task.description) } : {}),
         ...(task.roleName !== undefined ? { roleName: asString(task.roleName) } : {}),
       }));
-      return formTeam(stateDir, {
-        callerKind: asString(params.callerKind),
-        callerId: asString(params.callerId),
-        projectDir: asString(params.projectDir),
-        members,
-        ...(params.tasks !== undefined ? { tasks } : {}),
-      });
+      return formTeam(
+        stateDir,
+        {
+          callerKind: asString(params.callerKind),
+          callerId: asString(params.callerId),
+          projectDir: asString(params.projectDir),
+          members,
+          ...(params.tasks !== undefined ? { tasks } : {}),
+        },
+        teamExecutor,
+      );
     }
     case "team.updateTask":
       return updateTaskStatus(
@@ -750,9 +797,11 @@ const rpcHandler = Effect.gen(function* () {
   }
 
   const stateDir = config.stateDir;
-  const bridge = resolveCoreBridge(yield* Effect.context<never>());
+  const coreContext = yield* Effect.context<never>();
+  const bridge = resolveCoreBridge(coreContext);
+  const teamExecutor = createCoreTeamExecutor({ stateDir, context: coreContext });
   const settled = yield* Effect.promise(() =>
-    callService(method, stateDir, paramsRecord, bridge).then(
+    callService(method, stateDir, paramsRecord, bridge, teamExecutor).then(
       (value) => ({ ok: true as const, value }),
       (error) => ({ ok: false as const, error }),
     ),

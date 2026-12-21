@@ -23,6 +23,10 @@ export interface OrchestratorBridgeDeps {
   readonly allocateCommandId?: (messageId: string) => string;
   /** 消息 id 分配；缺省由消息 id 派生确定性标识。 */
   readonly allocateMessageId?: (messageId: string) => string;
+  readonly readRunReplyText?: (
+    threadId: string,
+    runId: string | null,
+  ) => Promise<string | undefined>;
 }
 
 function requireThread(threadId: string | null): string {
@@ -66,13 +70,17 @@ export function createOrchestratorBridge(deps: OrchestratorBridgeDeps): BotCoreB
     threadId: string,
     onTerminal: (receipt: BridgeReceipt) => void,
   ): Promise<() => void> => {
-    return deps.eventSource.subscribe(threadId, (event) => {
+    return await deps.eventSource.subscribe(threadId, (event) => {
       const receipt = classifyTerminalReceipt(event);
       if (receipt !== null) onTerminal(receipt);
     });
   };
 
-  return { wake, subscribeRunReceipts };
+  return {
+    wake,
+    subscribeRunReceipts,
+    ...(deps.readRunReplyText === undefined ? {} : { readRunReplyText: deps.readRunReplyText }),
+  };
 }
 
 export type { BridgeWakeInput, BridgeWakeAck, BridgeReceipt };

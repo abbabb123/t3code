@@ -5,19 +5,20 @@ updated: 2026-12-21
 # bot-bridge · 架构审查
 
 **架构级别:** 架构
-**审查者:** 独立复核子 Agent（本轮修复交叉验收，只读复核，非实现者）
-**结论:** 有条件 PASS（503 已修；真派发成功未证明，保留 todo）
+**审查者:** 独立复核子 Agent（只读交叉验收，非实现者）
+**结论:** 有条件 PASS（0 blocking；独立交叉验收已回执；类型检查边界见下）
 **blocking:** 0
 
-- 独立复核判定：**有条件 PASS**（报告 vm `output/batch3/review-fixes.md`）。
-- **503 根因坐实并修复**：核心生产装配只把 `OrchestratorV2` 合入外层上下文，`EventSinkV2` 仅作内部依赖（`Layer.provide`）不导出标签，旧 `resolveCoreBridge` 取 `EventSinkV2` 必为 None → 503。`apps/server/src/ext/server.ts` 改为只用 `OrchestratorV2`，事件源走 `orchestrator.streamStoredEvents`（内部即 `EventSink.stream()`）并按 `event.threadId` 过滤，未改核心装配。
-- **L4 真 serve 实测**：`bot.message.wake` 不再 503 —— 无 threadId 返回 400（缺原生 thread）；带虚构 threadId 返回 **502 `bridge_dispatch_failed`**（核心真实拒绝不存在的 thread），证明桥接已解析并调用核心。
-- **CLI `bot msg wake` 收口**：改为显式拒绝（退出码 1，提示走运行中 server 的 `POST /ext/rpc bot.message.wake`），不再直接 `markWaking` 冒充唤醒；`bot-cli.test.ts` 与 `bot-identity.e2e.test.ts` 断言同步改为拒绝契约。
-- **回执修复**：`recordBridgeReply` 幂等（replied/archived 且有 prior 回复则返回既有，无 prior 抛错）；首条终态回执后退订并释放订阅句柄，写回/订阅失败打印错误不再静默。
-- **未证明缺口**：真 serve 端到端「wake → 核心跑完 → 终态回执写回」成功闭环未验证（无原生 thread 夹具）；退订 stop 实际调用无测试断言；PubSub 订阅回收未实测。
-- **Status 保持 todo**：不把「核心被调用」夸大成「派发成功」。
+- 前轮复核判定：**有条件 PASS**（报告 `output/batch3/review-fixes.md`）。
+- **503 根因坐实并修复**：核心生产装配只把 `OrchestratorV2` 合入外层上下文，`EventSinkV2` 仅作内部依赖不导出标签；`apps/server/src/ext/server.ts` 只用 `OrchestratorV2`，事件源走 `orchestrator.streamStoredEvents` 并按 `event.threadId` 过滤，未改核心装配。
+- **成功闭环已证**：新增 L4 `tests/e2e/bot-wake-l4.e2e.test.ts` 1/1 PASS（`output/batch3/wake-l4-r11.log`）—— 真 serve + dev-replay provider，唤醒真实线程第二轮，核心执行后终态回执把 assistant 文本写回 bot 信箱（原消息 replied + outbound reply 落库），文本非空且不为 `"completed"`。
+- **订阅时序修复**：订阅前先记 `getThreadEventSequence` 基线，仅投递 `sequence > baseline` 的新事件，避免历史 run 终态误触发；首条终态写回后卸载订阅，失败路径同样卸载。
+- **CLI / 回执**：`bot msg wake` 显式拒绝并提示走运行中 server 的 `POST /ext/rpc`；`recordBridgeReply` 幂等（有 prior 返回既有，无 prior 抛错，已补 archived 测试）。
+- **测试**：四文件 55 passed（`r11-final-units.log`：team 22 · bot 23 · bridge 7 · bot-wake 3）+ `team-server.test.ts` 11 passed（`r11-final-team-server.log`）；L4 `bot-wake-l4` 1/1、`team-core-l4` 1/1（最终代码复跑 `r11-final-team-core-l4.log`）。
+- **独立交叉验收**：有条件 PASS（0 blocking / 8 条非阻塞 nit）；确认改动全在写域白名单、核心源码零改动、两条 L4 真实、订阅时序/退订/投影读取断言到位；证据目录曾缺 oxlint/定向类型检查/单元回归原始日志，本轮已补归档。
+- **保留边界（非阻塞）**：`streamStoredEvents` 为 unbounded 并按 thread 过滤（保留不背压语义，未切 bounded 的 `streamStoredEventsFrom`）；订阅无 TTL；`bot-wake.test.ts` 读取 Effect PubSub 内部 `subscribers` 计数，依赖 Effect 内部形状；全量类型检查在 4GB vm OOM，定向检查只证明 `teamCore.ts` 无 TS 错误。
 
 ## 边界核对
 
-- 本轮未新增核心文件/行；核心预算实测仍 5 文件 / 37 行（相对基座 `7d83e0cad9`）。
-- 测试：服务层 + bridge + CLI + RPC 单元 46 passed；回归 9 文件 91 passed；L4 `team-scan-http` 2/2、`bot-rpc-http` 1/1、`bot-identity` 5/5 通过。
+- 本轮未新增核心文件/行；相对 `origin/fork/main` 核心源码零改动；核心预算仍为既有 5 文件 / 37 行。
+- bridge 核心类型不泄漏进 `packages/ext`；`readRunReplyText` 可选扩展字段保持兼容。

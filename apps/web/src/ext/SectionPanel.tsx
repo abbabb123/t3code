@@ -80,10 +80,13 @@ export function SectionPanel({
           ))}
         </div>
       ) : status === "empty" ? (
-        <Empty size="compact">
-          <EmptyTitle>{emptyTitle}</EmptyTitle>
-          {emptyDescription ? <EmptyDescription>{emptyDescription}</EmptyDescription> : null}
-        </Empty>
+        <>
+          <Empty size="compact">
+            <EmptyTitle>{emptyTitle}</EmptyTitle>
+            {emptyDescription ? <EmptyDescription>{emptyDescription}</EmptyDescription> : null}
+          </Empty>
+          {children}
+        </>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-[var(--sidebar-content-inset)] pb-[var(--sidebar-content-inset)]">
           {error ? <ExtErrorBanner message={error} /> : null}

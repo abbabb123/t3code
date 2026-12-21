@@ -576,6 +576,16 @@ describe("team-service", () => {
     expect(after.escalations.length).toBeGreaterThan(0);
     handle.stop();
     expect(handle.isStopped()).toBe(true);
+    const second = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-2",
+      projectDir,
+      members: [{ roleName: "builder" }],
+    });
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    const afterStop = getTeam(stateDir, second.team.id);
+    expect(afterStop.team.status).toEqual("active");
+    expect(afterStop.escalations).toHaveLength(0);
     expect(errors).toEqual([]);
   });
 });

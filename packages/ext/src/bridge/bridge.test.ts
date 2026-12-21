@@ -122,6 +122,64 @@ describe("core-bridge adapter", () => {
     expect(typeof unsubscribe).toEqual("function");
   });
 
+  it("unsubscribe releases the event source and stops further receipt delivery", async () => {
+    let stopCalls = 0;
+    let listener: ((event: BridgeStoredEvent) => void) | undefined;
+    const receipts: Array<{ runId: string | null; status: string }> = [];
+    const source: CoreEventSource = {
+      subscribe: (_threadId, onEvent) => {
+        listener = onEvent;
+        return () => {
+          stopCalls += 1;
+          listener = undefined;
+        };
+      },
+    };
+    const bridge = createOrchestratorBridge({
+      dispatcher: { dispatch: async () => ({ sequence: 1 }) },
+      eventSource: source,
+    });
+
+    const unsubscribe = await bridge.subscribeRunReceipts("thread_1", (receipt) => {
+      receipts.push({ runId: receipt.runId, status: receipt.status });
+    });
+    listener?.(storedEvent("run.updated", { status: "completed", runId: "run_a" }));
+    expect(receipts).toEqual([{ runId: "run_a", status: "completed" }]);
+
+    unsubscribe();
+    expect(stopCalls).toEqual(1);
+    expect(listener).toBeUndefined();
+    listener?.(storedEvent("run.updated", { status: "completed", runId: "run_b" }));
+    expect(receipts).toHaveLength(1);
+  });
+
+  it("accepts an async event source subscription and awaits it before returning stop", async () => {
+    let stopCalls = 0;
+    let listener: ((event: BridgeStoredEvent) => void) | undefined;
+    const receipts: Array<string> = [];
+    const source: CoreEventSource = {
+      subscribe: async (_threadId, onEvent) => {
+        await Promise.resolve();
+        listener = onEvent;
+        return () => {
+          stopCalls += 1;
+        };
+      },
+    };
+    const bridge = createOrchestratorBridge({
+      dispatcher: { dispatch: async () => ({ sequence: 1 }) },
+      eventSource: source,
+    });
+
+    const unsubscribe = await bridge.subscribeRunReceipts("thread_1", (receipt) => {
+      receipts.push(receipt.status);
+    });
+    listener?.(storedEvent("run.updated", { status: "failed", runId: "run_c" }));
+    unsubscribe();
+    expect(receipts).toEqual(["failed"]);
+    expect(stopCalls).toEqual(1);
+  });
+
   it("classifies terminal statuses and output submission, drops other events", () => {
     expect(classifyTerminalReceipt(storedEvent("run.updated", { status: "failed", runId: "run_2" }))?.status).toEqual(
       "failed",

@@ -70,6 +70,11 @@ export function receiptPathFor(stateDir: string, memberId: string): string {
   return NodePath.join(teamReceiptsDir(stateDir), `${memberId}.json`);
 }
 
+/** 写回执文件（原子替换）；子进程 runner 与核心线程执行器共用。 */
+export function writeWorkerReceipt(receiptPath: string, receipt: WorkerReceipt): void {
+  writeJsonAtomically(receiptPath, receipt);
+}
+
 function writeJsonAtomically(path: string, value: unknown): void {
   NodeFS.mkdirSync(NodePath.dirname(path), { recursive: true });
   const tmp = `${path}.tmp`;

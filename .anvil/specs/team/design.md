@@ -110,13 +110,16 @@ interface TeamDispatchInput {
   permissionMode: string;
   kind: "thread" | "bot";
   botId: string | null;
+  projectDir: string;
 }
 interface TeamExecutor {
   dispatch(input: TeamDispatchInput): { externalRef: string | null };
 }
 ```
 
-对接核心 `OrchestratorV2.dispatch` / `EventSinkV2.stream` 的适配层后继落位；本切片默认不派发核心线程，可注入真实本机脚本执行器。
+两种真实执行器：
+- `createSubprocessWorkerExecutor`（`packages/ext/src/service/teamWorker.ts`）：真实子进程跑本地命令，回执落盘 `ext/team-receipts/<memberId>.json`。
+- `createCoreTeamExecutor`（`apps/server/src/ext/teamCore.ts`，serve 进程内装配）：缺核心服务返回 `undefined`；同步分配 `threadId=thread:team:<memberId>` 返回 `externalRef`，后台用核心 Context 服务 `ProjectService` / `ProviderRegistry` / `ServerSettingsService` / `ThreadLaunchService` / `ThreadManagementService` / `OrchestratorV2` 起真实线程并等终态，成功写 assistant 文本、失败 / 超时 / 无默认模型写失败回执；由既有 `collectWorkerReceipts` 扫描收编。
 
 ### 持久化表（ext.sqlite，与 ext_worktree 同库）
 
@@ -185,6 +188,6 @@ interface TeamExecutor {
 
 ## 切口与后继项
 
-- 执行器适配核心调度 / 事件流：后继接 `OrchestratorV2.dispatch`、`EventSinkV2.stream`，替换默认空实现。
-- 超时判定：本切片留 `timeout` 升级入口与记录；定时扫描 / 缺回执探测由后继调度器挂接。
+- 执行器已接核心线程（`apps/server/src/ext/teamCore.ts`）；`packages/ext` 仍不引用核心类型。
+- 超时判定：`scanTeamTimeouts` + `startTeamScanLoop` 已挂入 `extRpcRouteLayer`；间隔由 `T3_TEAM_SCAN_INTERVAL_MS` 覆盖。
 - Web 入口（P4）只经 RPC 读 `team.list / team.get`，不新增后端规则。

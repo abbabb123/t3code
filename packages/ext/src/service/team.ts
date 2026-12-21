@@ -125,11 +125,12 @@ export interface TeamDispatchInput {
   readonly permissionMode: string;
   readonly kind: MemberKind;
   readonly botId: string | null;
+  readonly projectDir: string;
 }
 
 /**
- * 执行器边界：对接核心公开面（OrchestratorV2.dispatch / EventSinkV2.stream）的适配层
- * 后继落位；本切片可注入真实本机脚本执行器，默认不派发核心线程。
+ * 执行器边界：可注入真实本机子进程执行器，或由 serve 进程装配核心线程执行器
+ * （ThreadLaunchService 起真实线程，终态写成员回执，由扫描链路收编）。
  */
 export interface TeamExecutor {
   dispatch(input: TeamDispatchInput): { readonly externalRef: string | null };
@@ -272,6 +273,7 @@ export function formTeam(
       permissionMode: role.permissionMode,
       kind,
       botId,
+      projectDir,
     });
     return { ...member, externalRef: dispatchRef?.externalRef ?? null };
   });
