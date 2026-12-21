@@ -34,7 +34,6 @@ import {
   listBotMessageRecords,
   listBots,
   listBotMemory,
-  markWaking,
   rejectApproval,
   rememberBot,
   removeBot,
@@ -927,17 +926,16 @@ const msgWakeCommand = Command.make("wake", {
   baseDir: baseDirFlag,
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("Mark a queued dispatch as waking (bridge picked it up)."),
-  Command.withHandler(({ botId, messageId, baseDir, json }) =>
+  Command.withDescription(
+    "Refused: waking requires the running server ext RPC (bot.message.wake) so the core bridge dispatches.",
+  ),
+  Command.withHandler(({ botId: _botId, messageId: _messageId, baseDir: _baseDir, json: _json }) =>
     Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      let message: BotMessageRecord;
-      try {
-        message = markWaking(stateDir, botId, messageId);
-      } catch (error) {
-        return yield* failBotError(error);
-      }
-      yield* printOutput(() => JSON.stringify(message, null, 2));
+      yield* failBotError(
+        new BotValidationError(
+          "bot msg wake requires the running server (POST /ext/rpc bot.message.wake); a standalone CLI process cannot dispatch to the core orchestrator",
+        ),
+      );
     }),
   ),
 );

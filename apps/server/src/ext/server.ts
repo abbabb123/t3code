@@ -18,9 +18,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
-import * as EventSink from "../orchestration-v2/EventSink.ts";
 import type { OrchestratorV2Shape } from "../orchestration-v2/Orchestrator.ts";
-import type { EventSinkV2Shape } from "../orchestration-v2/EventSink.ts";
 import type { CommandId, MessageId, ThreadId } from "@t3tools/contracts";
 import {
   createWorktree,
@@ -365,13 +363,10 @@ function toBridgeStoredEvent(stored: {
 }
 
 /**
- * 经核心公开面构造桥接：把真实 `OrchestratorV2.dispatch` / `EventSinkV2.stream`
+ * 经核心公开面构造桥接：把真实 `OrchestratorV2.dispatch` / `streamStoredEvents`
  * 适配成扩展层 `BotCoreBridge` 形状；核心类型不泄漏进 packages/ext。
  */
-function buildCoreBridge(
-  orchestrator: OrchestratorV2Shape,
-  sink: EventSinkV2Shape,
-): BotCoreBridge {
+function buildCoreBridge(orchestrator: OrchestratorV2Shape): BotCoreBridge {
   return createOrchestratorBridge({
     dispatcher: {
       dispatch: (input) =>
@@ -391,14 +386,15 @@ function buildCoreBridge(
     },
     eventSource: {
       subscribe: (threadId, onEvent) => {
+        // OrchestratorV2.streamStoredEvents 内部即 EventSink.stream()；生产层只导出 OrchestratorV2，
+        // 不导出 EventSinkV2 标签，故按 threadId 在扩展侧过滤，语义与 sink.stream({ threadId }) 一致。
         const fiber = Effect.runFork(
-          sink
-            .stream({ threadId, bounded: false })
-            .pipe(
-              Stream.runForEach((stored) =>
-                Effect.sync(() => onEvent(toBridgeStoredEvent(stored))),
-              ),
+          orchestrator.streamStoredEvents.pipe(
+            Stream.filter((stored) => stored.event.threadId === threadId),
+            Stream.runForEach((stored) =>
+              Effect.sync(() => onEvent(toBridgeStoredEvent(stored))),
             ),
+          ),
         );
         return () => {
           fiber.interruptUnsafe();
@@ -411,9 +407,8 @@ function buildCoreBridge(
 /** 上下文缺核心服务时返回 undefined；调用方必须按核心不可用报错，不得落盘冒充唤醒。 */
 function resolveCoreBridge(context: Context.Context<never>): BotCoreBridge | undefined {
   const orchestrator = Context.getOption(context, Orchestrator.OrchestratorV2);
-  const sink = Context.getOption(context, EventSink.EventSinkV2);
-  if (orchestrator._tag === "None" || sink._tag === "None") return undefined;
-  return buildCoreBridge(orchestrator.value, sink.value);
+  if (orchestrator._tag === "None") return undefined;
+  return buildCoreBridge(orchestrator.value);
 }
 
 async function callService(
@@ -510,19 +505,33 @@ async function callService(
       }
       const message = await wakeViaBridge(stateDir, botId, messageId, bridge);
       if (message.threadId !== null) {
-        await bridge.subscribeRunReceipts(message.threadId, (receipt) => {
-          try {
-            recordBridgeReply(
-              stateDir,
-              botId,
-              messageId,
-              String(receipt.output ?? receipt.status),
-              message.threadId ?? undefined,
-            );
-          } catch {
-            // 回执写回失败不中断事件订阅；生命周期与去重见交付风险说明。
-          }
-        });
+        let unsubscribe: (() => void) | undefined;
+        let settled = false;
+        void bridge
+          .subscribeRunReceipts(message.threadId, (receipt) => {
+            if (settled) return;
+            settled = true;
+            try {
+              recordBridgeReply(
+                stateDir,
+                botId,
+                messageId,
+                String(receipt.output ?? receipt.status),
+                message.threadId ?? undefined,
+              );
+            } catch (error) {
+              console.error("bot receipt write-back failed", error);
+            } finally {
+              queueMicrotask(() => unsubscribe?.());
+            }
+          })
+          .then((stop) => {
+            unsubscribe = stop;
+            if (settled) stop();
+          })
+          .catch((error) => {
+            console.error("bot receipt subscription failed", error);
+          });
       }
       return message;
     }

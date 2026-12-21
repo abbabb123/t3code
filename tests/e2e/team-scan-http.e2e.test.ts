@@ -148,7 +148,7 @@ describe("team scan over a real served subprocess", () => {
         headers: { "content-type": "application/json", authorization: `Bearer ${operateToken}` },
         body: JSON.stringify({
           method: "bot.message.dispatch",
-          params: { botId: bot.id, text: "probe wake" },
+          params: { botId: bot.id, text: "probe wake", threadId: "thread:wake-probe-l4" },
         }),
       });
       expect(dispatched.status).toBe(200);
@@ -160,10 +160,11 @@ describe("team scan over a real served subprocess", () => {
         headers: { "content-type": "application/json", authorization: `Bearer ${operateToken}` },
         body: JSON.stringify({ method: "bot.message.wake", params: { botId: bot.id, messageId: message.id } }),
       });
-      // 应用级 RPC 响应：200/404/502 都说明 OrchestratorV2/EventSinkV2 已解析、核心被调用；
-      // 503 即真实装配里桥接不可用。观测到的状态码记入交付报告。
+      // 真 serve 装配已解析到 OrchestratorV2 并调用核心：空数据目录只有 threadId 校验/核心拒绝
+      // （400/502），不再出现 503 bridge_unavailable。实际派发成功需既有原生 thread 夹具。
       console.log(`wake-probe status=${woken.status} body=${(await woken.clone().text()).slice(0, 300)}`);
-      expect([200, 400, 404, 502, 503]).toContain(woken.status);
+      expect(woken.status).not.toBe(503);
+      expect([400, 502]).toContain(woken.status);
     } finally {
       server?.kill();
       removeBaseDir(baseDir);

@@ -170,9 +170,10 @@ it.effect("mailbox dispatch, wake, reply and archive flow through statuses", () 
     assert.equal(dispatch.threadId, "thread_1");
 
     yield* runExt(["bot", "msg", "wake", bot.id, dispatch.id, "--base-dir", baseDir]);
-    const wakeLines = yield* TestConsole.logLines;
-    const waking = lastJson<BotMessageRecord>(wakeLines);
-    assert.equal(waking.wakeupState, "waking");
+    assert.equal(process.exitCode, 1);
+    const wakeErrors = yield* TestConsole.errorLines;
+    assert.include(wakeErrors.join("\n"), "requires the running server");
+    process.exitCode = 0;
 
     yield* runExt([
       "bot",

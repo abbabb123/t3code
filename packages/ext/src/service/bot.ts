@@ -396,6 +396,18 @@ export function recordBridgeReply(
   text: string,
   threadId?: string,
 ): { reply: BotMessageRecord; original: BotMessageRecord } {
+  const messages = listBotMessageRecords(stateDir, botId);
+  const existing = messages.find((message) => message.id === replyToId);
+  if (existing !== undefined && existing.status !== "pending") {
+    const prior = messages.find(
+      (message) =>
+        message.direction === "outbound" &&
+        message.kind === "reply" &&
+        message.replyToId === replyToId,
+    );
+    if (prior !== undefined) return { reply: prior, original: existing };
+    throw new BotValidationError(`message ${replyToId} is already ${existing.status}`);
+  }
   return replyToBot(stateDir, botId, { replyToId, text, threadId });
 }
 

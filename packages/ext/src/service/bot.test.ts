@@ -240,6 +240,18 @@ describe("bot-service", () => {
     expect(answered.receiptAt).not.toBeNull();
   });
 
+  it("recordBridgeReply is idempotent for repeated terminal events", () => {
+    const stateDir = makeStateDir();
+    const bot = createBot(stateDir, { name: "Worker" });
+    const original = dispatchToBot(stateDir, bot.id, { text: "answer" });
+
+    const first = recordBridgeReply(stateDir, bot.id, original.id, "bridge output");
+    const second = recordBridgeReply(stateDir, bot.id, original.id, "bridge output again");
+
+    expect(second.reply.id).toEqual(first.reply.id);
+    expect(listBotMessageRecords(stateDir, bot.id).filter((m) => m.direction === "outbound")).toHaveLength(1);
+  });
+
   it("replyToBot records an outbound reply, links it and marks the original replied with a receipt", () => {
     const stateDir = makeStateDir();
     const bot = createBot(stateDir, { name: "Worker" });

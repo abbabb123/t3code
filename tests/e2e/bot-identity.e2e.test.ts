@@ -82,10 +82,9 @@ describe("ext bot identity and mailbox (real subprocess)", () => {
       );
       expect(NodeFS.existsSync(outbox)).toBe(true);
 
-      const wake = JSON.parse(
-        runExtBot(["msg", "wake", created.id, dispatched.id, "--json"], baseDir).stdout,
-      ) as { wakeupState: string };
-      expect(wake.wakeupState).toBe("waking");
+      const wake = runExtBot(["msg", "wake", created.id, dispatched.id, "--json"], baseDir);
+      expect(wake.exit).not.toBe(0);
+      expect(wake.stderr).toContain("requires the running server");
 
       const reply = JSON.parse(
         runExtBot(
