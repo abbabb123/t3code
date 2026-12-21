@@ -4,7 +4,8 @@ updated: 2026-12-21
 
 # 验收记录 · web-entry
 
-- 环境：vm 合并验证树 `t3code-wt-merged`，串行锁，真实组件 SSR / 单元测试。
-- 测试：合并树进程内 + Web 批量 13 文件 **154 passed / 0 failed**（174s，串行套锁，真实 sqlite / 真组件 SSR）；本次未在合并树重跑 L4 子进程 e2e 与类型检查。
-- 独立交叉验收：未完成——独立子 Agent 因预算截断停在 FAIL-HOLD（证据不足，未坐实缺陷；正面证据：核心零改动、AppSidebarLayout +2 行、bot 接真实 dispatch/stream、team worker 真子进程、web 仅调既有 RPC）。
-- 未决：浏览器交互未真跑；工作区 create/update、Bot wake/审批拒绝、团队任务板详情为后继开口。
+- 环境：vm 合并验证树 `t3code-wt-merged`，串行锁 `/tmp/t3-test-run.lock`。
+- 独立复核：静态倾向有条件 PASS，验收层证据不足；报告 vm `output/batch2/review-web.md`。
+- 本轮补齐：`WorktreeSection` 新建/编辑弹层（失败留输入）、`BotSection` 唤醒前置判定 + 审批拒绝、`TeamSection` 任务板展开调 `team.get` 展示成员/任务/回执摘要；`types.ts` 收紧类型。
+- 测试：合并树 `rpc.test.ts` + `extActions.test.ts` + `ExtSidebar.static.test.tsx` 全通过（6 文件批量 62 passed）。
+- 阻断原文：`Error: Failed to connect to the browser session "<id>" [@t3tools/web (browser) (chromium)] within the timeout.`（`PLAYWRIGHT_BROWSERS_PATH=/tmp/pw-browsers`，60.03s）；浏览器交互用例（含新建/编辑、唤醒、拒绝、展开）未执行，未计入通过数。

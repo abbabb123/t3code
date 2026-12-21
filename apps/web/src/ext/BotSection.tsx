@@ -1,10 +1,18 @@
 /**
- * ext · Bot 分区：Bot 列表（派发 / 信箱最小入口）+ 审批队列（通过 / 撤回）。
- * 契约：审批条目状态即时更新；失败同屏报错并保留原状态；派发失败保留输入。
+ * ext · Bot 分区：Bot 列表（派发 / 信箱唤醒最小入口）+ 审批队列（通过 / 拒绝 / 撤回）。
+ * 契约：审批条目状态即时更新；失败同屏报错并保留原状态；派发 / 唤醒失败保留输入与原条目。
  */
 
 import { useState } from "react";
-import { Bot, Inbox, SendHorizonal, ShieldCheck, Undo2 } from "lucide-react";
+import {
+  AlarmClockIcon,
+  BanIcon,
+  Bot,
+  Inbox,
+  SendHorizonal,
+  ShieldCheck,
+  Undo2,
+} from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -86,6 +94,83 @@ function BotComposer({
   );
 }
 
+/**
+ * 唤醒前置判定（与服务端 requireWakeableMessage 对齐）：纯函数，可单测。
+ * 入站 + pending + queued 且消息 ID / threadId 齐备才放行；否则给出同屏提示。
+ */
+export function evaluateWakeMessage(
+  message: ExtBotMessageRecord,
+): { readonly ok: boolean; readonly reason: string } {
+  if (message.id.trim().length === 0) {
+    return { ok: false, reason: "缺少消息 ID，无法唤醒" };
+  }
+  if (message.threadId === null || message.threadId.trim().length === 0) {
+    return { ok: false, reason: "缺少会话线索（threadId），无法唤醒" };
+  }
+  if (
+    message.direction !== "inbound" ||
+    message.status !== "pending" ||
+    message.wakeupState !== "queued"
+  ) {
+    return { ok: false, reason: "当前状态不可唤醒" };
+  }
+  return { ok: true, reason: "唤醒该消息" };
+}
+
+function MessageRow({
+  transport,
+  botId,
+  message,
+  onChanged,
+}: {
+  readonly transport: ExtTransport;
+  readonly botId: string;
+  readonly message: ExtBotMessageRecord;
+  readonly onChanged: () => void;
+}) {
+  const action = useExtAction(transport);
+  const pending = action.pendingKey === message.id;
+  const wakeCheck = evaluateWakeMessage(message);
+  const wakeDisabled = !wakeCheck.ok || pending;
+
+  const wake = async () => {
+    if (wakeDisabled) return;
+    try {
+      await action.run(
+        message.id,
+        "bot.message.wake",
+        { botId, messageId: message.id },
+        onChanged,
+      );
+    } catch {
+      // 失败保留原条目与状态；错误条由 action.error 在条目内呈现。
+    }
+  };
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex items-start gap-2 rounded-(--control-radius) border border-input/40 px-2 py-1.5 text-xs">
+        <span className="shrink-0 text-muted-foreground">
+          {message.direction === "inbound" ? "收" : "发"}
+        </span>
+        <span className="min-w-0 flex-1 break-words">{message.text}</span>
+        <span className="shrink-0 text-muted-foreground">{message.status}</span>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          disabled={wakeDisabled}
+          title={wakeCheck.reason}
+          aria-label={`唤醒消息 ${message.id}`}
+          onClick={() => void wake()}
+        >
+          {pending ? <Spinner size="sm" /> : <AlarmClockIcon className="size-3.5" />}
+        </Button>
+      </div>
+      {action.error ? <ExtErrorBanner message={action.error} /> : null}
+    </div>
+  );
+}
+
 function BotMailbox({ transport, botId }: { readonly transport: ExtTransport; readonly botId: string }) {
   const messages = useExtList<ExtBotMessageRecord>(transport, "bot.message.list", { botId }, [botId]);
 
@@ -98,16 +183,13 @@ function BotMailbox({ transport, botId }: { readonly transport: ExtTransport; re
   return (
     <div className="flex flex-col gap-1">
       {messages.items.map((message) => (
-        <div
+        <MessageRow
           key={message.id}
-          className="flex items-start gap-2 rounded-(--control-radius) border border-input/40 px-2 py-1.5 text-xs"
-        >
-          <span className="shrink-0 text-muted-foreground">
-            {message.direction === "inbound" ? "收" : "发"}
-          </span>
-          <span className="min-w-0 flex-1 break-words">{message.text}</span>
-          <span className="shrink-0 text-muted-foreground">{message.status}</span>
-        </div>
+          transport={transport}
+          botId={botId}
+          message={message}
+          onChanged={messages.reload}
+        />
       ))}
     </div>
   );
@@ -127,11 +209,13 @@ function ApprovalRow({
   const pending = approval.status === "pending";
   const pendingAction = action.pendingKey === approval.id;
 
-  const decide = async (method: "bot.approval.approve" | "bot.approval.withdraw") => {
+  const decide = async (
+    method: "bot.approval.approve" | "bot.approval.reject" | "bot.approval.withdraw",
+  ) => {
     try {
       await action.run(approval.id, method, { id: approval.id }, onChanged);
     } catch {
-      // 失败保留原状态，错误条由 action.error 呈现。
+      // 失败保留原状态，错误条由 action.error 在条目内呈现。
     }
   };
 
@@ -143,6 +227,7 @@ function ApprovalRow({
           <ExtStatusBadge tone={meta.tone} label={meta.label} />
         </div>
         <div className="truncate text-xs text-muted-foreground">{approval.target}</div>
+        {action.error ? <ExtErrorBanner message={action.error} /> : null}
       </div>
       {pending ? (
         <div className="flex shrink-0 gap-1">
@@ -155,6 +240,16 @@ function ApprovalRow({
             onClick={() => void decide("bot.approval.approve")}
           >
             {pendingAction ? <Spinner size="sm" /> : <ShieldCheck className="size-3.5" />}
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            disabled={pendingAction}
+            title="拒绝"
+            aria-label="拒绝审批"
+            onClick={() => void decide("bot.approval.reject")}
+          >
+            <BanIcon className="size-3.5" />
           </Button>
           <Button
             variant="ghost"

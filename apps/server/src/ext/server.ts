@@ -86,7 +86,7 @@ import {
   TeamRoleValidationError,
   TeamValidationError,
 } from "../../../../packages/ext/src/service/team.ts";
-import { scanTeamTimeouts } from "../../../../packages/ext/src/service/teamScan.ts";
+import { scanTeamTimeouts, startTeamScanLoop } from "../../../../packages/ext/src/service/teamScan.ts";
 import { TeamExecutorError } from "../../../../packages/ext/src/service/teamWorker.ts";
 
 type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray";
@@ -755,8 +755,45 @@ const rpcHandler = Effect.gen(function* () {
   return HttpServerResponse.jsonUnsafe({ ok: true, result }, { status: 200 });
 });
 
+const TEAM_SCAN_INTERVAL_ENV = "T3_TEAM_SCAN_INTERVAL_MS";
+const DEFAULT_TEAM_SCAN_INTERVAL_MS = 60_000;
+
+function resolveTeamScanIntervalMs(): number {
+  const raw = process.env[TEAM_SCAN_INTERVAL_ENV];
+  if (raw === undefined || raw.trim() === "") return DEFAULT_TEAM_SCAN_INTERVAL_MS;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TEAM_SCAN_INTERVAL_MS;
+}
+
+/**
+ * 周期扫描挂接：与 ext 路由层同生命周期。layer 释放 / 作用域结束时 stop，
+ * 不让真实 setInterval 挂住进程；间隔可经环境变量注入（测试传短间隔），默认 60s。
+ */
+const teamScanLoopLayer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const config = yield* ServerConfig.ServerConfig;
+    yield* Effect.acquireRelease(
+      Effect.sync(() =>
+        startTeamScanLoop({
+          stateDir: config.stateDir,
+          intervalMs: resolveTeamScanIntervalMs(),
+          onError: (error) => {
+            void Effect.runPromise(
+              Effect.logWarning("team scan loop iteration failed", { error }),
+            );
+          },
+        }),
+      ),
+      (handle) => Effect.sync(() => handle.stop()),
+    );
+  }),
+);
+
 export const extRpcRouteLayer = HttpRouter.add(
   "POST",
   "/ext/rpc",
   rpcHandler,
-).pipe(Layer.provide(ServerHttp.layerApiBodyLimit));
+).pipe(
+  Layer.provide(ServerHttp.layerApiBodyLimit),
+  Layer.merge(teamScanLoopLayer),
+);

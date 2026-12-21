@@ -82,6 +82,27 @@ export interface ExtRoleLoadError {
 
 export type ExtTeamCallerKind = "owner" | "bot" | "thread";
 export type ExtTeamStatus = "active" | "completed" | "degraded" | "escalated";
+export type ExtMemberStatus = "pending" | "in_progress" | "done" | "failed";
+
+export interface ExtTeamReceipt {
+  readonly outcome: "success" | "failure";
+  readonly summary: string;
+  readonly artifacts: ReadonlyArray<string>;
+  readonly reportedAt: string;
+}
+
+export interface ExtTeamMember {
+  readonly id: string;
+  readonly teamId: string;
+  readonly roleName: string;
+  readonly kind: "thread" | "bot";
+  readonly botId: string | null;
+  readonly externalRef: string | null;
+  readonly status: ExtMemberStatus;
+  readonly receipt: ExtTeamReceipt | null;
+  readonly createdAt: string;
+  readonly updatedAt: string;
+}
 
 export interface ExtTeamCall {
   readonly id: string;
@@ -111,7 +132,7 @@ export interface ExtTeamTask {
 
 export interface ExtTeamView {
   readonly team: ExtTeamCall;
-  readonly members: ReadonlyArray<unknown>;
+  readonly members: ReadonlyArray<ExtTeamMember>;
   readonly tasks: ReadonlyArray<ExtTeamTask>;
   readonly escalations: ReadonlyArray<unknown>;
 }

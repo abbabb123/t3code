@@ -8,6 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { ExtSidebarPanel } from "./ExtSidebar";
 import { WorktreeSection } from "./WorktreeSection";
+import { BotSection } from "./BotSection";
+import { TeamSection } from "./TeamSection";
 import { ExtThreadBadges } from "./threadBadge";
 import type { ExtTransport } from "./rpc";
 
@@ -34,9 +36,21 @@ describe("ext 入口 SSR 冒烟", () => {
     expect(markup).toContain("团队调用");
   });
 
-  it("工作区分区外壳渲染", () => {
+  it("工作区分区外壳渲染并带新建入口", () => {
     const markup = renderToStaticMarkup(<WorktreeSection transport={emptyTransport} />);
     expect(markup).toContain("工作区");
+    expect(markup).toContain("新建");
+  });
+
+  it("Bot 分区外壳渲染审批队列", () => {
+    const markup = renderToStaticMarkup(<BotSection transport={emptyTransport} />);
+    expect(markup).toContain("Bot");
+    expect(markup).toContain("审批队列");
+  });
+
+  it("团队分区外壳渲染任务板", () => {
+    const markup = renderToStaticMarkup(<TeamSection transport={emptyTransport} />);
+    expect(markup).toContain("团队调用");
   });
 
   it("thread 双标记渲染", () => {

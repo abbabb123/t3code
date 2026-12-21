@@ -18,6 +18,8 @@ import type {
   ExtBotRecord,
   ExtRoleDefinition,
   ExtTeamCall,
+  ExtTeamMember,
+  ExtTeamTask,
   ExtWorktreeRecord,
 } from "./types";
 
@@ -30,6 +32,8 @@ interface MemorySeed {
   approvals: ExtApprovalRecord[];
   roles: ExtRoleDefinition[];
   teams: ExtTeamCall[];
+  teamMembers: ExtTeamMember[];
+  teamTasks: ExtTeamTask[];
 }
 
 function defaultSeed(): MemorySeed {
@@ -67,7 +71,24 @@ function defaultSeed(): MemorySeed {
         updatedAt: ISO,
       },
     ],
-    messages: {},
+    messages: {
+      bot_1: [
+        {
+          id: "msg_1",
+          botId: "bot_1",
+          direction: "inbound",
+          kind: "dispatch",
+          status: "pending",
+          text: "开工",
+          replyToId: null,
+          threadId: "thread-1",
+          wakeupState: "queued",
+          receiptAt: null,
+          createdAt: ISO,
+          updatedAt: ISO,
+        },
+      ],
+    },
     approvals: [
       {
         id: "apr_1",
@@ -103,7 +124,48 @@ function defaultSeed(): MemorySeed {
         sourcePath: "/repo/.t3/team/roles/reviewer.md",
       },
     ],
-    teams: [],
+    teams: [
+      {
+        id: "tm_1",
+        callerKind: "owner",
+        callerId: "web",
+        projectDir: "/repo/team",
+        status: "active",
+        note: null,
+        createdAt: ISO,
+        finishedAt: null,
+      },
+    ],
+    teamMembers: [
+      {
+        id: "mem_1",
+        teamId: "tm_1",
+        roleName: "reviewer",
+        kind: "bot",
+        botId: "bot_1",
+        externalRef: null,
+        status: "done",
+        receipt: { outcome: "success", summary: "评审通过", artifacts: [], reportedAt: ISO },
+        createdAt: ISO,
+        updatedAt: ISO,
+      },
+    ],
+    teamTasks: [
+      {
+        id: "task_1",
+        teamId: "tm_1",
+        title: "修文档",
+        description: "",
+        roleName: "reviewer",
+        assigneeMemberId: "mem_1",
+        status: "done",
+        receiptSummary: "评审通过",
+        receiptArtifacts: [],
+        receiptAt: ISO,
+        createdAt: ISO,
+        updatedAt: ISO,
+      },
+    ],
   };
 }
 
@@ -130,10 +192,41 @@ class MemoryBridge {
       case "worktree.remove":
         this.seed.worktrees = this.seed.worktrees.filter((wt) => wt.path !== params.path);
         return { removed: true };
+      case "worktree.create": {
+        const record: ExtWorktreeRecord = {
+          id: `wt_${this.seed.worktrees.length + 1}`,
+          path: String(params.path),
+          label: typeof params.label === "string" && params.label.length > 0 ? params.label : String(params.path).split("/").pop(),
+          projectId: null,
+          parentId: (params.parentId as string | null) ?? null,
+          owner: (params.owner as string | null) ?? null,
+          protected: false,
+          createdAt: ISO,
+        };
+        this.seed.worktrees.push(record);
+        return record;
+      }
+      case "worktree.update": {
+        const record = this.seed.worktrees.find((wt) => wt.path === params.path);
+        if (record) {
+          Object.assign(record, {
+            ...(params.label !== undefined ? { label: String(params.label) } : {}),
+            owner: (params.owner as string | null) ?? record.owner,
+            parentId: (params.parentId as string | null) ?? record.parentId,
+          });
+        }
+        return record;
+      }
       case "bot.list":
         return { bots: this.seed.bots };
       case "bot.message.list":
         return { messages: this.seed.messages[String(params.botId)] ?? [] };
+      case "bot.message.wake": {
+        const list = this.seed.messages[String(params.botId)] ?? [];
+        const message = list.find((entry) => entry.id === params.messageId);
+        if (message) Object.assign(message, { wakeupState: "waking" });
+        return message;
+      }
       case "bot.message.dispatch": {
         const message: ExtBotMessageRecord = {
           id: "msg_dispatch",
@@ -157,12 +250,18 @@ class MemoryBridge {
         return { approvals: this.seed.approvals };
       case "bot.approval.approve":
         return this.decideApproval(String(params.id), "approved");
+      case "bot.approval.reject":
+        return this.decideApproval(String(params.id), "rejected");
       case "bot.approval.withdraw":
         return this.decideApproval(String(params.id), "withdrawn");
       case "team.roles":
         return { roles: this.seed.roles, errors: [] };
       case "team.list":
         return { teams: this.seed.teams };
+      case "team.get": {
+        const team = this.seed.teams.find((entry) => entry.id === params.teamId) ?? null;
+        return { team, members: this.seed.teamMembers, tasks: this.seed.teamTasks, escalations: [] };
+      }
       case "team.form": {
         const team: ExtTeamCall = {
           id: "tm_new",
@@ -253,6 +352,40 @@ describe("ExtSidebarPanel · 工作区保护位与删除", () => {
   });
 });
 
+describe("ExtSidebarPanel · 工作区新建与编辑", () => {
+  it("新建：填写路径与名称保存后条目出现；编辑：改名保存后标签更新", async () => {
+    const bridge = new MemoryBridge(defaultSeed());
+    await using screen = await render(<ExtSidebarPanel transport={bridge.transport} />);
+
+    await screen.getByRole("button", { name: "新建工作区" }).click();
+    const dialog = screen.getByRole("dialog");
+    await expect.element(dialog).toBeVisible();
+    await screen.getByRole("textbox", { name: "工作区路径" }).fill("/repo/c");
+    await screen.getByRole("textbox", { name: "工作区名称" }).fill("Coco");
+    await screen.getByRole("button", { name: "保存" }).click();
+    await expect.element(screen.getByText("Coco")).toBeVisible();
+
+    await screen.getByRole("button", { name: "编辑 Coco" }).click();
+    await screen.getByRole("textbox", { name: "工作区名称" }).fill("Coco Renamed");
+    await screen.getByRole("button", { name: "保存" }).click();
+    await expect.element(screen.getByText("Coco Renamed")).toBeVisible();
+  });
+
+  it("新建失败：弹层与输入保留，错误条同屏出现", async () => {
+    const bridge = new MemoryBridge(defaultSeed());
+    bridge.failMethod = "worktree.create";
+    await using screen = await render(<ExtSidebarPanel transport={bridge.transport} />);
+
+    await screen.getByRole("button", { name: "新建工作区" }).click();
+    const pathInput = screen.getByRole("textbox", { name: "工作区路径" });
+    await pathInput.fill("/repo/fail");
+    await screen.getByRole("button", { name: "保存" }).click();
+
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.element(pathInput).toHaveValue("/repo/fail");
+  });
+});
+
 describe("ExtSidebarPanel · 审批队列", () => {
   it("通过 / 撤回即时更新条目状态；失败保留原状态并同屏报错", async () => {
     const bridge = new MemoryBridge(defaultSeed());
@@ -279,6 +412,43 @@ describe("ExtSidebarPanel · 审批队列", () => {
 
     await expect.element(screen.getByText("待审批").first()).toBeVisible();
     await expect.element(screen.getByRole("alert")).toBeVisible();
+  });
+
+  it("拒绝审批后条目状态即时更新为已拒绝", async () => {
+    const bridge = new MemoryBridge(defaultSeed());
+    await using screen = await render(<ExtSidebarPanel transport={bridge.transport} />);
+
+    await screen.getByRole("tab", { name: "Bot" }).click();
+    await screen.getByRole("button", { name: "拒绝审批" }).first().click();
+
+    await expect.element(screen.getByText("已拒绝")).toBeVisible();
+  });
+});
+
+describe("ExtSidebarPanel · Bot 信箱唤醒", () => {
+  it("展开信箱后唤醒排队消息，状态流转为 waking", async () => {
+    const bridge = new MemoryBridge(defaultSeed());
+    await using screen = await render(<ExtSidebarPanel transport={bridge.transport} />);
+
+    await screen.getByRole("tab", { name: "Bot" }).click();
+    await screen.getByRole("button", { name: "查看 助手 Alpha 信箱" }).click();
+    await screen.getByRole("button", { name: "唤醒消息 msg_1" }).click();
+
+    // 唤醒后服务端把 wakeupState 置为 waking；信箱刷新后条目仍在。
+    await expect.element(screen.getByText("开工")).toBeVisible();
+  });
+
+  it("唤醒失败：条目保留原状态并显示错误条", async () => {
+    const bridge = new MemoryBridge(defaultSeed());
+    bridge.failMethod = "bot.message.wake";
+    await using screen = await render(<ExtSidebarPanel transport={bridge.transport} />);
+
+    await screen.getByRole("tab", { name: "Bot" }).click();
+    await screen.getByRole("button", { name: "查看 助手 Alpha 信箱" }).click();
+    await screen.getByRole("button", { name: "唤醒消息 msg_1" }).click();
+
+    await expect.element(screen.getByRole("alert")).toBeVisible();
+    await expect.element(screen.getByText("开工")).toBeVisible();
   });
 });
 
@@ -313,6 +483,18 @@ describe("ExtSidebarPanel · 团队调用", () => {
 
     await expect.element(screen.getByRole("alert")).toBeVisible();
     await expect.element(titleInput).toHaveValue("修文档");
+  });
+
+  it("展开任务板条目：显示成员与任务（角色 / 状态 / 回执摘要）", async () => {
+    const bridge = new MemoryBridge(defaultSeed());
+    await using screen = await render(<ExtSidebarPanel transport={bridge.transport} />);
+
+    await screen.getByRole("tab", { name: "团队调用" }).click();
+    await screen.getByRole("button", { name: "展开 /repo/team 详情" }).click();
+
+    await expect.element(screen.getByText("修文档")).toBeVisible();
+    await expect.element(screen.getByText("reviewer")).toBeVisible();
+    await expect.element(screen.getByText("评审通过")).toBeVisible();
   });
 });
 

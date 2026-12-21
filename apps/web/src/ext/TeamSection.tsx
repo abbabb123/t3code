@@ -4,18 +4,27 @@
  */
 
 import { useEffect, useState } from "react";
-import { Users, UserRound } from "lucide-react";
+import { ChevronDown, ChevronRight, Users, UserRound } from "lucide-react";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
 
 import { errorMessageOf, invokeExtRpc, type ExtTransport } from "./rpc";
 import { useExtAction, useExtList } from "./resource";
 import { ExtErrorBanner, SectionPanel, SectionRow } from "./SectionPanel";
 import { ExtStatusBadge, type ExtTone } from "./StatusBadge";
-import type { ExtRoleDefinition, ExtRoleLoadError, ExtTeamCall, ExtTeamStatus } from "./types";
+import type {
+  ExtMemberStatus,
+  ExtRoleDefinition,
+  ExtRoleLoadError,
+  ExtTeamCall,
+  ExtTeamStatus,
+  ExtTeamTask,
+  ExtTeamView,
+} from "./types";
 
 const TEAM_STATUS_META: Record<ExtTeamStatus, { tone: ExtTone; label: string }> = {
   active: { tone: "info", label: "进行中" },
@@ -24,8 +33,152 @@ const TEAM_STATUS_META: Record<ExtTeamStatus, { tone: ExtTone; label: string }> 
   escalated: { tone: "danger", label: "已升级" },
 };
 
+const TASK_STATUS_META: Record<ExtTeamTask["status"], { tone: ExtTone; label: string }> = {
+  todo: { tone: "muted", label: "待办" },
+  in_progress: { tone: "info", label: "进行中" },
+  done: { tone: "success", label: "已完成" },
+  failed: { tone: "danger", label: "失败" },
+};
+
+const MEMBER_STATUS_META: Record<ExtMemberStatus, { tone: ExtTone; label: string }> = {
+  pending: { tone: "muted", label: "待开始" },
+  in_progress: { tone: "info", label: "进行中" },
+  done: { tone: "success", label: "已完成" },
+  failed: { tone: "danger", label: "失败" },
+};
+
+const MEMBER_KIND_LABEL: Record<"thread" | "bot", string> = {
+  thread: "线程",
+  bot: "Bot",
+};
+
 function asArray<T>(value: unknown): ReadonlyArray<T> {
   return Array.isArray(value) ? (value as ReadonlyArray<T>) : [];
+}
+
+function TeamBoardRow({
+  transport,
+  team,
+}: {
+  readonly transport: ExtTransport;
+  readonly team: ExtTeamCall;
+}) {
+  const [open, setOpen] = useState(false);
+  const [view, setView] = useState<ExtTeamView | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const meta = TEAM_STATUS_META[team.status];
+
+  const toggle = async () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (view !== null || loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const result = await invokeExtRpc(transport, "team.get", { teamId: team.id });
+      setView((result ?? null) as ExtTeamView | null);
+    } catch (cause) {
+      setError(errorMessageOf(cause));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const detailId = `ext-team-detail-${team.id}`;
+
+  return (
+    <div className="flex flex-col gap-1">
+      <SectionRow>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          aria-expanded={open}
+          aria-controls={detailId}
+          aria-label={open ? `收起 ${team.projectDir} 详情` : `展开 ${team.projectDir} 详情`}
+          onClick={() => void toggle()}
+        >
+          {open ? <ChevronDown className="size-3.5" /> : <ChevronRight className="size-3.5" />}
+        </Button>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-sm font-medium">{team.projectDir}</div>
+          <div className="truncate text-xs text-muted-foreground">{team.callerId}</div>
+        </div>
+        <ExtStatusBadge tone={meta.tone} label={meta.label} />
+      </SectionRow>
+
+      {open ? (
+        <div id={detailId} className="flex flex-col gap-1.5 rounded-(--control-radius) border border-input/40 px-2 py-1.5">
+          {loading ? (
+            <Skeleton className="h-9 w-full rounded-(--control-radius)" />
+          ) : error !== null ? (
+            <ExtErrorBanner message={error} />
+          ) : view === null ? (
+            <div className="text-xs text-muted-foreground">无详情</div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-1">
+                <div className="text-xs font-medium text-muted-foreground">成员（{view.members.length}）</div>
+                {view.members.length === 0 ? (
+                  <div className="text-xs text-muted-foreground">暂无成员</div>
+                ) : (
+                  view.members.map((member) => {
+                    const memberMeta = MEMBER_STATUS_META[member.status];
+                    return (
+                      <div
+                        key={member.id}
+                        className="flex items-center gap-1.5 rounded-(--control-radius) bg-muted/30 px-2 py-1 text-xs"
+                      >
+                        <UserRound className="size-3 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1 truncate">
+                          {member.roleName}
+                          <span className="text-muted-foreground"> · {MEMBER_KIND_LABEL[member.kind] ?? member.kind}</span>
+                        </span>
+                        <ExtStatusBadge tone={memberMeta.tone} label={memberMeta.label} />
+                        {member.receipt ? (
+                          <span className="max-w-40 truncate text-muted-foreground">
+                            {member.receipt.summary}
+                          </span>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+              <div className="flex flex-col gap-1">
+                <div className="text-xs font-medium text-muted-foreground">任务（{view.tasks.length}）</div>
+                {view.tasks.length === 0 ? (
+                  <div className="text-xs text-muted-foreground">暂无任务</div>
+                ) : (
+                  view.tasks.map((task) => {
+                    const taskMeta = TASK_STATUS_META[task.status];
+                    return (
+                      <div
+                        key={task.id}
+                        className="flex items-center gap-1.5 rounded-(--control-radius) bg-muted/30 px-2 py-1 text-xs"
+                      >
+                        <span className="min-w-0 flex-1 truncate">
+                          {task.title}
+                          <span className="text-muted-foreground"> · {task.roleName}</span>
+                        </span>
+                        <ExtStatusBadge tone={taskMeta.tone} label={taskMeta.label} />
+                        {task.receiptSummary ? (
+                          <span className="max-w-40 truncate text-muted-foreground">{task.receiptSummary}</span>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export function TeamSection({ transport }: { readonly transport: ExtTransport }) {
@@ -172,18 +325,9 @@ export function TeamSection({ transport }: { readonly transport: ExtTransport })
       </div>
 
       <div className="flex flex-col gap-1.5 pt-1">
-        {board.items.map((team) => {
-          const meta = TEAM_STATUS_META[team.status];
-          return (
-            <SectionRow key={team.id}>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-medium">{team.projectDir}</div>
-                <div className="truncate text-xs text-muted-foreground">{team.callerId}</div>
-              </div>
-              <ExtStatusBadge tone={meta.tone} label={meta.label} />
-            </SectionRow>
-          );
-        })}
+        {board.items.map((team) => (
+          <TeamBoardRow key={team.id} transport={transport} team={team} />
+        ))}
       </div>
     </SectionPanel>
   );

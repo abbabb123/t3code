@@ -90,6 +90,7 @@ updated: 2026-12-21
   - **扩展 RPC 路由挂真实 server：已验。** `POST /ext/rpc` 经真实 server 子进程 HTTP 打通（L4 9 例），进程内 `ext-rpc.e2e` 4 例；合计 67 passed（service 21 · cli 16 · server 17 · 进程内 4 · L4 9）；anchor-check `worktree 9 / 8 / 1`；gate accept 8 / 0。
   - **定向类型检查**：根 `vp run check` 因 marketing 未装 astro 失败，`effect-tsgo` 缺平台二进制 `@effect/tsgo-linux-x64` 未跑通；当前以 vitest 运行与 CLI 冒烟为实测证据。
   - **P2/P3 收尾 + P4 Web 入口（r8，2026-12-21）**：bot 唤醒/回执桥接 `OrchestratorV2.dispatch` / `EventSinkV2.stream`（缺服务 503 不静默）；team 成员真实子进程 worker 边界 + 超时/缺回执幂等扫描 `team.scan` / 周期挂接；补齐独立验收点名的直接断言（`bot_message_not_found` 404、审批二次决定 400、`missing_receipt` 升级）与守卫（`markWaking` 仅 pending、终态编队拒回执）；P4 最小可验收切片落在 `apps/web/src/ext/**`（侧栏三分区、审批队列、团队调用、thread 双标记），核心仅 `AppSidebarLayout.tsx` +2 行，核心预算 5 文件 / 37 行。合并树串行测试见第 5 章证据报告 `output/batch2/merged2-test-report.md`；类型检查仍因 astro / tsgo 平台包缺失未跑通。
+  - **独立复核与补口（r9，2026-12-21）**：四路只读独立复核 —— team PASS（0 blocking、7 nit）、核心预算与接线 PASS（核心四文件零 diff，预算 5 文件 / 37 行，METHOD_TABLE↔switch 33↔33，CLI 29 叶子全挂）、bot PASS（0 已证实 blocking、6 nit）、Web 证据不足（静态倾向有条件 PASS，浏览器会话连接超时）。本轮补齐：team 周期扫描挂到 `extRpcRouteLayer`，新增真 serve L4 `team-scan-http.e2e.test.ts` 2/2（含 `team.scan` 超时升级落库）；Web 补 worktree create/update、bot 唤醒前置判定/审批拒绝、团队任务板详情（`team.get`），单元+SSR 22 passed。真 serve 实测 `bot.message.wake` 返回 503 `bridge_unavailable`（ext 路由上下文未解析到核心 V2 标签，根因未定位、核心装配超预算未修），bot-bridge 保持 todo。
   - **P2 bot + P3 team 合并验收（fork/main 3f5635e827 基线合并）**：合并树（worktree + bot + team 三域，共享底座 cli.ts / server.ts / sqlite.ts / extCliHelper.ts 已合并接线）串行套锁复跑 23 个测试文件 **135 passed / 0 failed**：service 52（worktree 21 · bot 18 · team 13）· server ext 进程内 65（cli 16 · server 17 · ext-rpc 4 · bot-cli 6 · bot-server 9 · team-cli 5 · team-server 8）· L4 真子进程 18（既有 worktree 9 · bot-identity 5 · bot-rpc-http 1 · team-form 2 · team-rpc-http 1）；`remove-worktree` 与 `team-rpc-http` 真进程均真绿；核心文件零改动、核心预算仍 4 文件 / 35 行。类型检查因缺 astro / `@effect/tsgo-linux-x64` 仍未跑通（兜底 plain tsc 非权威，不作绿证）。
 
 ## 6 逻辑 / 架构 / 技术
@@ -161,9 +162,9 @@ updated: 2026-12-21
 | 期 | 终点（做到什么算这期完了） | 状态 |
 |---|---|---|
 | P1 | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | worktree 切片已完成（CLI / RPC 建改父子归属保护位、清理保护位、真实 server 端到端已验）；fork 同步链路待上游 stable tag 实跑 rebase |
-| P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 切片已完成（r8 补齐唤醒/回执桥接核心公开面、状态守卫、RPC 直接断言、`bot update` CLI；无 provider 凭证下活的 run 终态闭环未实测） |
-| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方 | 切片已完成（r8 补齐真实子进程 worker 执行边界、超时/缺回执幂等扫描 `team.scan` 与周期挂接、终态拒回执；核心线程派发留后继） |
-| P4 | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用 | 最小可验收切片已落地（`apps/web/src/ext/**`：三分区、七态外壳、保护位开关/删除确认、审批队列、团队调用、thread 双标记；单元+SSR 12 passed；浏览器交互 e2e 因云 vm 无 chromium 未跑，工作区 create/update 等留后继） |
+| P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 切片基本完成（r8 补齐桥接核心公开面、守卫、RPC 断言、`bot update` CLI；r9 独立复核 PASS；**真 serve 下 `bot.message.wake` 仍返回 503 `bridge_unavailable`**，桥接仅单测/注入路径通过，保留 todo；无 provider 凭证下活的 run 终态闭环未实测） |
+| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方 | 切片已完成并独立复核 PASS（r8 补齐真实子进程 worker 边界、超时/缺回执幂等扫描；r9 周期扫描挂入 `extRpcRouteLayer`，`team-scan-http` 真 serve L4 2/2 通过；核心线程派发留后继） |
+| P4 | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用 | 最小可验收切片已落地（`apps/web/src/ext/**`：三分区、七态外壳、保护位开关/删除确认、审批队列、团队调用、thread 双标记；r9 补 worktree create/update、bot 唤醒/审批拒绝、团队任务板详情，单元+SSR 22 passed；浏览器交互 e2e 仍阻塞：vm Playwright 会话连接 60s 超时，保留 todo） |
 
 ## 9 风险与开口项
 
@@ -179,8 +180,9 @@ updated: 2026-12-21
 | 开口项 | bot 唤醒 / 回执与 team 成员派活接核心 `core-bridge`（`OrchestratorV2.dispatch` / `EventSinkV2.stream`） | P2/P3 切片只落扩展层状态机与落盘（bot 唤醒写 outbox 文件、team 留执行器 seam），核心调度对接留后继切片 |
 | 开口项 | `bot.update` 仅 RPC 暴露，CLI 无 update 子命令 | 留后继补齐或保持 RPC-only |
 | 开口项 | 活的 OrchestratorV2 run 终态闭环（需 provider 凭证）与自动起线程 | 桥接已接真实 dispatch/stream 与 503 报错；无 threadId 消息暂报 400，自动化闭环留待有凭证环境验收 |
-| 开口项 | team 核心线程派发与周期扫描自动挂载 | 当前用真实子进程 worker 边界；`startTeamScanLoop` 已可启动，需在 server 组合处挂一行 |
-| 开口项 | P4 浏览器交互 e2e 与剩余入口 | 云 vm 无 chromium 会话，browser 测试未执行；工作区 create/update、Bot wake/审批拒绝、团队任务板详情待补 |
+| 开口项 | team 核心线程派发 | 当前用真实子进程 worker 边界；周期扫描已于 r9 挂入 `extRpcRouteLayer` 并过真 serve L4；核心线程派发留后继 |
+| 开口项 | P4 浏览器交互 e2e | 剩余入口（工作区 create/update、Bot 唤醒/审批拒绝、团队任务板详情）已于 r9 补齐并通过单元+SSR；browser 用例仍未执行：vm Playwright 浏览器会话连接 60s 超时（含指向已下载 headless shell），且 browser 用例数据层是 MemoryBridge 替身 |
+| 开口项 | 真 serve 下 bot 唤醒桥接 503 | `bot.message.wake` 在真 serve 返回 `bridge_unavailable`：ext 路由上下文未解析到 `OrchestratorV2`/`EventSinkV2`；修复需动核心装配，超出核心预算 5/5，保留待后继 |
 
 **对既有判据与文件的影响**
 
@@ -196,9 +198,9 @@ updated: 2026-12-21
 |---|---|---|
 | 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
 | worktree 一等公民 | 完整 | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`） |
-| bot 一等公民 | 完整（切片内） | 身份 / 家目录 / 记忆 / 信箱 / 审批闸门 + r8 唤醒桥接（真实 OrchestratorV2.dispatch / EventSinkV2.stream 接线、守卫、RPC 直接断言、`bot update` CLI） |
-| agent team | 完整（切片内） | 角色 md / 编队 / 任务板 / 回执升级 + r8 真实子进程 worker 边界、超时扫描 `team.scan` 与周期挂接 |
-| Web 入口（P4） | 最小可验收切片 | `apps/web/src/ext/**` 三分区 + 审批队列 + 团队调用 + thread 标记，核心挂接 2 行；单元/SSR 12 passed，浏览器交互 e2e 未跑 |
+| bot 一等公民 | 基本完整（切片内） | 身份 / 家目录 / 记忆 / 信箱 / 审批闸门 + r8 唤醒桥接（守卫、RPC 直接断言、`bot update` CLI）；r9 真 serve 实测唤醒返回 503 `bridge_unavailable` |
+| agent team | 完整（切片内） | 角色 md / 编队 / 任务板 / 回执升级 + r8 真实子进程 worker 边界、超时扫描 `team.scan`；r9 周期扫描挂入路由层并过真 serve L4 |
+| Web 入口（P4） | 最小可验收切片 | `apps/web/src/ext/**` 三分区 + 审批队列 + 团队调用 + thread 标记 + r9 补口，核心挂接 2 行；单元/SSR 22 passed，浏览器交互 e2e 未跑 |
 
 **砍到不能再砍**
 
@@ -223,3 +225,4 @@ updated: 2026-12-21
 - r6 2026-12-21 team 切片交付（工作树内，未归档）：临时编队 / 角色 md / 任务板 / 回执与升级 / 终态收口；进程内 84 passed（team 26 + 既有 58）、CLI 真子进程 e2e 2 passed；HTTP L4 受本机 serve 启动挂起阻塞待复测；变更夹 `.anvil/changes/team-entity/`
 - r7 2026-12-21 P2 bot + P3 team 合并落 fork/main：两线 patch 依次落到 3f5635e827，共享底座 cli.ts / server.ts / sqlite.ts / extCliHelper.ts 手工合并并保留 worktree 全部功能；合并树串行 23 文件 135 passed / 0 failed（含 P2 remove-worktree e2e 与 P3 team-rpc-http HTTP L4 e2e 复测真绿）；独立子 Agent 交叉验收；变更夹 `.anvil/changes/bot-entity/` 与 `.anvil/changes/team-entity/`；核心预算仍 4 文件 / 35 行
 - r8 2026-12-21 P2/P3 收尾 + P4 Web 入口最小切片落 fork/main：bot 唤醒/回执桥接核心公开面；team 子进程 worker 边界 + 超时扫描 `team.scan`/周期挂接；P4 侧栏三分区/审批队列/团队调用/thread 双标记（核心 `AppSidebarLayout.tsx` +2 行，核心预算 5 文件 / 37 行）；三路并行工作树顺序合并，合并树进程内 + Web 批量 13 文件 154 passed；独立交叉验收因预算截断未完成（FAIL-HOLD 证据不足，未坐实缺陷，开口项保留）；类型检查仍缺平台包未跑通
+- r9 2026-12-21 独立复核与收口：四路只读复核 team PASS / 核心预算与接线 PASS / bot PASS（单测层）/ Web 证据不足；team 周期扫描挂 `extRpcRouteLayer` 并新增真 serve L4 `team-scan-http` 2/2；Web 补 create/update、唤醒/审批拒绝、任务板详情（单元+SSR 22 passed）；合并树 6 文件 62 passed；真 serve `bot.message.wake` 返回 503 `bridge_unavailable`（保留 todo）；浏览器交互用例因会话连接超时未跑；核心预算仍 5 文件 / 37 行
