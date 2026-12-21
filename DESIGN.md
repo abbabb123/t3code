@@ -117,4 +117,8 @@
 
 | 组件 | 来源 | 何时用 |
 |---|---|---|
-| 无（P1–P3 无新增界面组件） | — | P4 新增组件时在此登记：先查 shadcn / 上游现有，再查本表，最后才自研 |
+| `ExtSidebarPanel` | `apps/web/src/ext/ExtSidebar.tsx` | P4 侧栏三分区入口（工作区 / Bot / 团队调用），挂在 `AppSidebarLayout` 的 ThreadSidebar 下方 |
+| `SectionPanel` | `apps/web/src/ext/SectionPanel.tsx` | 三分区共用外壳：标题栏 + 七态正文（加载骨架 / 空态 / 错误重试 / 正常） |
+| `SectionRow` | `apps/web/src/ext/SectionPanel.tsx` | 条目行容器，工作区 / Bot / 团队条目复用 |
+| `ExtErrorBanner` | `apps/web/src/ext/SectionPanel.tsx` | 同屏错误条（`role="alert"`） |
+| `ExtStatusBadge` | `apps/web/src/ext/StatusBadge.tsx` | 状态徽标（审批 / 编队状态），Bot 与团队分区复用 |

@@ -76,6 +76,36 @@ it.effect("create then show --json returns the bot record and list reads it", ()
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
+it.effect("update patches role and tools while keeping the omitted fields", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-cli-" });
+
+    yield* runExt(["bot", "create", "--base-dir", baseDir, "--name", "Demo", "--role", "r"]);
+    yield* runExt(["bot", "list", "--json", "--base-dir", baseDir]);
+    const lines = yield* TestConsole.logLines;
+    const bot = lastJson<{ bots: BotRecord[] }>(lines).bots[0] as BotRecord;
+
+    yield* runExt([
+      "bot",
+      "update",
+      bot.id,
+      "--role",
+      "triage",
+      "--tools",
+      "a,b",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    const updateLines = yield* TestConsole.logLines;
+    const updated = lastJson<BotRecord>(updateLines);
+    assert.equal(updated.name, "Demo");
+    assert.equal(updated.role, "triage");
+    assert.deepEqual(updated.tools, ["a", "b"]);
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);
+
 it.effect("create without a name exits non-zero and leaves no bot", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

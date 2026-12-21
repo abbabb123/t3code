@@ -22,6 +22,8 @@
 
 **P2 bot + P3 team 合并收口实测（2026-12-21）：核心触点仍 4 个文件 / 35 行，新增 0 行** —— bot 与 team 只改 ext 写域内的 `packages/ext/src/store/sqlite.ts`（追加 ext_bot / ext_team 表建表 hook）、`apps/server/src/ext/cli.ts` 与 `apps/server/src/ext/server.ts`（方法表 / service 分支 / 错误映射），核心 `apps/server/src/server.ts`、`binCli.ts`、`storageCleanup*` 无 diff、核心代码无 bot / team 字样。
 
+**P4 web-entry 收口实测（2026-12-21）：核心触点 5 个文件 / 37 行（≤5 / ≤200 预算上限）** —— 在既有 4 文件 / 35 行基础上，仅 `apps/web/src/components/AppSidebarLayout.tsx`（+2 行：import `ExtSidebarPanel` 与 `<ThreadSidebar />` 后挂载 `<ExtSidebarPanel />`）；P4 其余代码全在 `apps/web/src/ext/**`，不新造 RPC，不改上游 `components/ui` 与主题。后续核心文件预算已满，新增核心触点需先腾挪或评估。
+
 ## 五个假设的核实结果
 
 ### 1. 编排引擎的 turn 起止事件是否已对外可订阅 — 是，0 核心改动

@@ -240,3 +240,56 @@ it.effect("finish stamps a terminal status on the team", () =>
     assert.isNotNull(finished.finishedAt);
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
+
+it.effect("team scan collects receipts and escalates a timed-out team", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-team-cli-" });
+    const projectDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-team-proj-" });
+    writeRole(projectDir, "builder", BUILDER_MD);
+
+    yield* runExt([
+      "team",
+      "form",
+      "--project-dir",
+      projectDir,
+      "--caller-kind",
+      "owner",
+      "--caller-id",
+      "owner-1",
+      "--role",
+      "builder",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    let lines = yield* TestConsole.logLines;
+    const formed = JSON.parse(lines.at(-1)) as TeamView;
+
+    yield* runExt([
+      "team",
+      "scan",
+      "--timeout-ms",
+      "0",
+      "--grace-ms",
+      "0",
+      "--json",
+      "--base-dir",
+      baseDir,
+    ]);
+    lines = yield* TestConsole.logLines;
+    const report = JSON.parse(lines.at(-1)) as {
+      teamsEscalated: number;
+      membersFailed: number;
+      escalations: Array<{ reason: string }>;
+    };
+    assert.equal(report.teamsEscalated, 1);
+    assert.equal(report.membersFailed, 1);
+    assert.equal(report.escalations[0]?.reason, "timeout");
+
+    yield* runExt(["team", "show", formed.team.id, "--json", "--base-dir", baseDir]);
+    lines = yield* TestConsole.logLines;
+    const shown = JSON.parse(lines.at(-1)) as TeamView;
+    assert.equal(shown.team.status, "escalated");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);

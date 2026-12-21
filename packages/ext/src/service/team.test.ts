@@ -18,8 +18,11 @@ import {
   TeamRoleNotFoundError,
   TeamRoleValidationError,
   TeamValidationError,
+  collectWorkerReceipts,
   type TeamExecutor,
 } from "./team.ts";
+import { createSubprocessWorkerExecutor, TeamExecutorError } from "./teamWorker.ts";
+import { scanTeamTimeouts, startTeamScanLoop } from "./teamScan.ts";
 import { openExtStore } from "../store/sqlite.ts";
 
 function makeStateDir(): string {
@@ -345,5 +348,234 @@ describe("team-service", () => {
     });
     expect(listTeams(firstDir)).toHaveLength(1);
     expect(listTeams(secondDir)).toHaveLength(0);
+  });
+
+  it("a finished team rejects any further receipt and keeps the member untouched", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const view = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-1",
+      projectDir,
+      members: [{ roleName: "builder" }],
+    });
+    finishTeam(stateDir, view.team.id, "completed");
+    const member = view.members[0] as NonNullable<typeof view.members[number]>;
+
+    expect(() =>
+      submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "改动完成" }),
+    ).toThrow(TeamValidationError);
+    const after = getTeam(stateDir, view.team.id);
+    expect(after.members[0]?.status).toEqual("pending");
+    expect(after.members[0]?.receipt).toBeNull();
+  });
+
+  it("an escalated team rejects a second receipt", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const view = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-1",
+      projectDir,
+      members: [{ roleName: "builder" }],
+    });
+    const member = view.members[0] as NonNullable<typeof view.members[number]>;
+
+    submitReceipt(stateDir, view.team.id, member.id, { outcome: "failure", summary: "构建失败" });
+    expect(() =>
+      submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "又好了" }),
+    ).toThrow(TeamValidationError);
+    const after = getTeam(stateDir, view.team.id);
+    expect(after.team.status).toEqual("escalated");
+    expect(after.members[0]?.status).toEqual("failed");
+  });
+
+  it("an explicit task with no matching member stays unassigned and is not closed by a member receipt", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    writeRole(projectDir, "reviewer", REVIEWER_MD);
+    const view = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-1",
+      projectDir,
+      members: [{ roleName: "builder" }],
+      tasks: [{ title: "review the diff", roleName: "reviewer" }],
+    });
+    const task = view.tasks[0] as NonNullable<typeof view.tasks[number]>;
+    expect(task.assigneeMemberId).toBeNull();
+    const member = view.members[0] as NonNullable<typeof view.members[number]>;
+
+    submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "实现完成" });
+    const after = getTeam(stateDir, view.team.id);
+    const openTask = after.tasks[0] as NonNullable<typeof after.tasks[number]>;
+    expect(openTask.assigneeMemberId).toBeNull();
+    expect(openTask.status).toEqual("todo");
+  });
+
+  it("scan fails an undispatched timed-out member with a timeout escalation, idempotent on the second pass", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const view = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-1",
+      projectDir,
+      members: [{ roleName: "builder" }],
+    });
+
+    const report = scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs: 0, graceMs: 0 });
+    expect(report.membersFailed).toEqual(1);
+    expect(report.escalations).toHaveLength(1);
+    expect(report.escalations[0]?.reason).toEqual("timeout");
+    const after = getTeam(stateDir, view.team.id);
+    expect(after.team.status).toEqual("escalated");
+    expect(after.members[0]?.status).toEqual("failed");
+
+    const second = scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs: 0, graceMs: 0 });
+    expect(second.escalations).toHaveLength(0);
+    expect(second.membersFailed).toEqual(0);
+  });
+
+  it("scan records missing_receipt for a dispatched member without an on-disk receipt", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const executor: TeamExecutor = {
+      dispatch: () => ({ externalRef: "thread://member-1" }),
+    };
+    const view = formTeam(
+      stateDir,
+      {
+        callerKind: "owner",
+        callerId: "owner-1",
+        projectDir,
+        members: [{ roleName: "builder" }],
+      },
+      executor,
+    );
+    expect(view.members[0]?.externalRef).toEqual("thread://member-1");
+
+    const report = scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs: 0, graceMs: 0 });
+    expect(report.escalations).toHaveLength(1);
+    expect(report.escalations[0]?.reason).toEqual("missing_receipt");
+    const after = getTeam(stateDir, view.team.id);
+    expect(after.team.status).toEqual("escalated");
+    expect(after.members[0]?.status).toEqual("failed");
+  });
+
+  it("rejects invalid receipt outcome, empty summary, invalid escalation reason and finish status", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const view = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-1",
+      projectDir,
+      members: [{ roleName: "builder" }],
+    });
+    const member = view.members[0] as NonNullable<typeof view.members[number]>;
+
+    expect(() =>
+      submitReceipt(stateDir, view.team.id, member.id, { outcome: "maybe", summary: "x" }),
+    ).toThrow(TeamValidationError);
+    expect(() =>
+      submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "   " }),
+    ).toThrow(TeamValidationError);
+    expect(() => escalateTeam(stateDir, view.team.id, "nope", "x")).toThrow(TeamValidationError);
+    expect(() => finishTeam(stateDir, view.team.id, "pending")).toThrow(TeamValidationError);
+  });
+
+  it("the subprocess executor runs a real local command and ingests its on-disk receipt", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const artifactDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-art-"));
+    const marker = NodePath.join(artifactDir, "marker.txt");
+    const executor = createSubprocessWorkerExecutor({
+      stateDir,
+      argv: [
+        process.execPath,
+        "-e",
+        `const fs=require('node:fs'); fs.writeFileSync(process.argv[1], 'ok'); console.log('ok')`,
+        marker,
+      ],
+    });
+
+    const view = formTeam(
+      stateDir,
+      {
+        callerKind: "owner",
+        callerId: "owner-1",
+        projectDir,
+        members: [{ roleName: "builder" }],
+      },
+      executor,
+    );
+    const member = view.members[0] as NonNullable<typeof view.members[number]>;
+    expect(member.externalRef).toContain(".json");
+    expect(NodeFS.existsSync(marker)).toBe(true);
+
+    const collected = collectWorkerReceipts(stateDir);
+    expect(collected.ingested).toEqual(1);
+    const after = getTeam(stateDir, view.team.id);
+    expect(after.members[0]?.status).toEqual("done");
+    expect(after.members[0]?.receipt?.summary).toEqual("ok");
+  });
+
+  it("an executor dispatch failure propagates as TeamExecutorError without persisting a team", () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const executor: TeamExecutor = {
+      dispatch() {
+        throw new TeamExecutorError("worker spawn failed: boom");
+      },
+    };
+
+    expect(() =>
+      formTeam(
+        stateDir,
+        {
+          callerKind: "owner",
+          callerId: "owner-1",
+          projectDir,
+          members: [{ roleName: "builder" }],
+        },
+        executor,
+      ),
+    ).toThrow(TeamExecutorError);
+    expect(listTeams(stateDir)).toHaveLength(0);
+  });
+
+  it("the scan loop fires a real timed scan and escalates a timed-out team", async () => {
+    const stateDir = makeStateDir();
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+    const view = formTeam(stateDir, {
+      callerKind: "owner",
+      callerId: "owner-1",
+      projectDir,
+      members: [{ roleName: "builder" }],
+    });
+
+    const errors: unknown[] = [];
+    const handle = startTeamScanLoop({
+      stateDir,
+      intervalMs: 40,
+      timeoutMs: 0,
+      graceMs: 0,
+      onError: (error) => errors.push(error),
+    });
+    await new Promise((resolve) => setTimeout(resolve, 160));
+
+    const after = getTeam(stateDir, view.team.id);
+    expect(after.team.status).toEqual("escalated");
+    expect(after.escalations.length).toBeGreaterThan(0);
+    handle.stop();
+    expect(handle.isStopped()).toBe(true);
+    expect(errors).toEqual([]);
   });
 });

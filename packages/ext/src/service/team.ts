@@ -51,6 +51,7 @@ import {
   updateTeam,
 } from "../store/team.ts";
 import { openExtStore, type ExtStore } from "../store/sqlite.ts";
+import { receiptPathFor, readWorkerReceipt, type WorkerReceipt } from "./teamWorker.ts";
 
 export class TeamNotFoundError extends Error {
   readonly _tag = "TeamNotFoundError";
@@ -333,6 +334,9 @@ export function updateTaskStatus(
   }
   const status = rawStatus as TeamTask["status"];
   return withStore(stateDir, (store) => {
+    const team = storeGetTeam(store, teamId);
+    if (team === null) throw new TeamNotFoundError(teamId);
+    if (team.finishedAt !== null) throw new TeamValidationError(`team ${teamId} already finished`);
     const task = getTask(store, teamId, taskId);
     if (task === null) throw new TeamNotFoundError(teamId);
     if (!canTransitionTask(task.status, status)) {
@@ -363,6 +367,78 @@ function recordEscalation(
   return escalation;
 }
 
+/** 扫描链路复用：记一条升级记录。 */
+export function recordTeamEscalation(
+  store: ExtStore,
+  teamId: string,
+  memberId: string | null,
+  reason: EscalationReason,
+  detail: string,
+): TeamEscalation {
+  return recordEscalation(store, teamId, memberId, reason, detail);
+}
+
+/**
+ * 统一回执链路：成员状态机前进、指派任务同步、失败记 `member_failed` 升级并把
+ * active 编队转 escalated。直接回执与子进程回执收编共用这一条路径。
+ */
+function applyReceiptToMember(
+  store: ExtStore,
+  team: TeamCall,
+  member: TeamMember,
+  receipt: MemberReceipt,
+): TeamMember {
+  const nextMemberStatus: TeamMember["status"] = receipt.outcome === "success" ? "done" : "failed";
+  if (!canTransitionMember(member.status, nextMemberStatus)) {
+    throw new TeamValidationError(`cannot transition member ${member.id} to ${nextMemberStatus}`);
+  }
+  const nextMember: TeamMember = {
+    ...member,
+    status: nextMemberStatus,
+    receipt,
+    updatedAt: receipt.reportedAt,
+  };
+  updateMember(store, nextMember);
+
+  const tasks = listTasks(store, team.id);
+  for (const task of tasks) {
+    if (task.assigneeMemberId !== member.id) continue;
+    const nextTaskStatus: TeamTask["status"] = receipt.outcome === "success" ? "done" : "failed";
+    const updatedTask: TeamTask = {
+      ...task,
+      status: nextTaskStatus,
+      receiptSummary: receipt.summary,
+      receiptArtifacts: receipt.artifacts,
+      receiptAt: receipt.reportedAt,
+      updatedAt: receipt.reportedAt,
+    };
+    updateTask(store, updatedTask);
+  }
+
+  if (receipt.outcome === "failure") {
+    recordEscalation(
+      store,
+      team.id,
+      member.id,
+      "member_failed",
+      `成员 ${member.roleName} 回执失败：${receipt.summary}`,
+    );
+    if (team.status === "active") {
+      updateTeam(store, { ...team, status: "escalated" });
+    }
+  }
+  return nextMember;
+}
+
+function toMemberReceipt(receipt: WorkerReceipt): MemberReceipt {
+  return {
+    outcome: receipt.outcome,
+    summary: receipt.summary,
+    artifacts: receipt.artifacts,
+    reportedAt: receipt.reportedAt,
+  };
+}
+
 export function submitReceipt(
   stateDir: string,
   teamId: string,
@@ -374,56 +450,57 @@ export function submitReceipt(
   }
   const summary = receiptInput.summary.trim();
   if (summary.length === 0) throw new TeamValidationError("receipt summary must not be empty");
-  const artifacts = (receiptInput.artifacts ?? []).map((artifact) => artifact.trim()).filter((artifact) => artifact.length > 0);
-  const outcome = receiptInput.outcome as ReceiptOutcome;
+  const artifacts = (receiptInput.artifacts ?? [])
+    .map((artifact) => artifact.trim())
+    .filter((artifact) => artifact.length > 0);
   const receipt: MemberReceipt = {
-    outcome,
+    outcome: receiptInput.outcome as ReceiptOutcome,
     summary,
     artifacts,
     reportedAt: new Date().toISOString(),
   };
 
   return withStore(stateDir, (store) => {
+    const team = storeGetTeam(store, teamId);
+    if (team === null) throw new TeamNotFoundError(teamId);
+    if (team.finishedAt !== null) throw new TeamValidationError(`team ${teamId} already finished`);
+    if (team.status !== "active") {
+      throw new TeamValidationError(`team ${teamId} is ${team.status}, cannot accept receipt`);
+    }
     const member = getMember(store, teamId, memberId);
     if (member === null) throw new TeamNotFoundError(teamId);
     if (member.status === "done" || member.status === "failed") {
       throw new TeamValidationError(`member ${memberId} already finished`);
     }
-    const nextMemberStatus: TeamMember["status"] = outcome === "success" ? "done" : "failed";
-    if (!canTransitionMember(member.status, nextMemberStatus)) {
-      throw new TeamValidationError(`cannot transition member ${memberId} to ${nextMemberStatus}`);
-    }
-    const nextMember: TeamMember = {
-      ...member,
-      status: nextMemberStatus,
-      receipt,
-      updatedAt: receipt.reportedAt,
-    };
-    updateMember(store, nextMember);
+    applyReceiptToMember(store, team, member, receipt);
+    return view(store, teamId);
+  });
+}
 
-    const tasks = listTasks(store, teamId);
-    for (const task of tasks) {
-      if (task.assigneeMemberId !== memberId) continue;
-      const nextTaskStatus: TeamTask["status"] = outcome === "success" ? "done" : "failed";
-      const updatedTask: TeamTask = {
-        ...task,
-        status: nextTaskStatus,
-        receiptSummary: summary,
-        receiptArtifacts: artifacts,
-        receiptAt: receipt.reportedAt,
-        updatedAt: receipt.reportedAt,
-      };
-      updateTask(store, updatedTask);
-    }
-
-    if (outcome === "failure") {
-      recordEscalation(store, teamId, memberId, "member_failed", `成员 ${member.roleName} 回执失败：${summary}`);
-      const team = storeGetTeam(store, teamId);
-      if (team !== null && team.status === "active") {
-        updateTeam(store, { ...team, status: "escalated" });
+/**
+ * 收编子进程落盘回执：只收未回执成员；回执文件缺失 / 非法跳过，已收编的不重复入库。
+ * 返回本次收编的回执条数。
+ */
+export function collectWorkerReceipts(stateDir: string): { readonly ingested: number } {
+  return withStore(stateDir, (store) => {
+    let ingested = 0;
+    for (const team of storeListTeams(store)) {
+      if (team.status !== "active") continue;
+      for (const member of listMembers(store, team.id)) {
+        if (member.receipt !== null) continue;
+        const receiptPath = receiptPathFor(stateDir, member.id);
+        if (!NodeFS.existsSync(receiptPath)) continue;
+        let workerReceipt: WorkerReceipt;
+        try {
+          workerReceipt = readWorkerReceipt(receiptPath);
+        } catch {
+          continue;
+        }
+        applyReceiptToMember(store, team, member, toMemberReceipt(workerReceipt));
+        ingested += 1;
       }
     }
-    return view(store, teamId);
+    return { ingested };
   });
 }
 

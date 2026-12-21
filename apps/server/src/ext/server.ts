@@ -10,11 +10,18 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Context from "effect/Context";
+import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import * as ServerConfig from "../config.ts";
 import * as ServerHttp from "../http.ts";
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
+import * as EventSink from "../orchestration-v2/EventSink.ts";
+import type { OrchestratorV2Shape } from "../orchestration-v2/Orchestrator.ts";
+import type { EventSinkV2Shape } from "../orchestration-v2/EventSink.ts";
+import type { CommandId, MessageId, ThreadId } from "@t3tools/contracts";
 import {
   createWorktree,
   getWorktree,
@@ -36,13 +43,15 @@ import {
   listBotMemory,
   listBotMessageRecords,
   listBots,
-  markWaking,
+  getWakeableMessage,
+  recordBridgeReply,
   rejectApproval,
   rememberBot,
   removeBot,
   replyToBot,
   submitApproval,
   updateBotById,
+  wakeViaBridge,
   withdrawApproval,
   ApprovalInvalidStateError,
   ApprovalNotFoundError,
@@ -50,11 +59,20 @@ import {
   BotNotFoundError,
   BotValidationError,
 } from "../../../../packages/ext/src/service/bot.ts";
+import {
+  BridgeCoreUnavailableError,
+  BridgeDispatchError,
+  BridgeThreadRequiredError,
+  createOrchestratorBridge,
+  type BotCoreBridge,
+  type BridgeStoredEvent,
+} from "../../../../packages/ext/src/bridge/index.ts";
 import type {
   ApprovalStatus,
   BotMessageStatus,
 } from "../../../../packages/ext/src/domain/bot.ts";
 import {
+  collectWorkerReceipts,
   escalateTeam,
   finishTeam,
   formTeam,
@@ -68,6 +86,8 @@ import {
   TeamRoleValidationError,
   TeamValidationError,
 } from "../../../../packages/ext/src/service/team.ts";
+import { scanTeamTimeouts } from "../../../../packages/ext/src/service/teamScan.ts";
+import { TeamExecutorError } from "../../../../packages/ext/src/service/teamWorker.ts";
 
 type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray";
 
@@ -253,6 +273,13 @@ const METHOD_TABLE: Readonly<Record<string, MethodEntry>> = {
     scope: AuthOrchestrationOperateScope,
     params: { teamId: { kind: "string" }, status: { kind: "string" } },
   },
+  "team.scan": {
+    scope: AuthOrchestrationOperateScope,
+    params: {
+      timeoutMs: { kind: "string", optional: true },
+      graceMs: { kind: "string", optional: true },
+    },
+  },
 };
 
 function validateParams(
@@ -316,11 +343,85 @@ function asObjectArray(value: unknown): ReadonlyArray<Record<string, unknown>> {
   );
 }
 
-function callService(
+function parseOptionalMs(value: unknown): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== "string") throw new TeamValidationError("timeoutMs/graceMs must be a string");
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new TeamValidationError("timeoutMs/graceMs must be a non-negative number");
+  }
+  return parsed;
+}
+
+function toBridgeStoredEvent(stored: {
+  readonly sequence: number;
+  readonly event: {
+    readonly type: string;
+    readonly threadId?: string;
+    readonly payload?: { status?: string; runId?: string; output?: unknown };
+  };
+}): BridgeStoredEvent {
+  return { sequence: stored.sequence, event: stored.event };
+}
+
+/**
+ * 经核心公开面构造桥接：把真实 `OrchestratorV2.dispatch` / `EventSinkV2.stream`
+ * 适配成扩展层 `BotCoreBridge` 形状；核心类型不泄漏进 packages/ext。
+ */
+function buildCoreBridge(
+  orchestrator: OrchestratorV2Shape,
+  sink: EventSinkV2Shape,
+): BotCoreBridge {
+  return createOrchestratorBridge({
+    dispatcher: {
+      dispatch: (input) =>
+        Effect.runPromise(
+          orchestrator.dispatch({
+            type: "message.dispatch",
+            commandId: input.commandId as CommandId,
+            threadId: input.threadId as ThreadId,
+            messageId: input.messageId as MessageId,
+            text: input.text,
+            attachments: [],
+            createdBy: "agent",
+            creationSource: "server",
+            dispatchMode: { type: "start_immediately" },
+          }),
+        ).then((result) => ({ sequence: result.sequence })),
+    },
+    eventSource: {
+      subscribe: (threadId, onEvent) => {
+        const fiber = Effect.runFork(
+          sink
+            .stream({ threadId, bounded: false })
+            .pipe(
+              Stream.runForEach((stored) =>
+                Effect.sync(() => onEvent(toBridgeStoredEvent(stored))),
+              ),
+            ),
+        );
+        return () => {
+          fiber.interruptUnsafe();
+        };
+      },
+    },
+  });
+}
+
+/** 上下文缺核心服务时返回 undefined；调用方必须按核心不可用报错，不得落盘冒充唤醒。 */
+function resolveCoreBridge(context: Context.Context<never>): BotCoreBridge | undefined {
+  const orchestrator = Context.getOption(context, Orchestrator.OrchestratorV2);
+  const sink = Context.getOption(context, EventSink.EventSinkV2);
+  if (orchestrator._tag === "None" || sink._tag === "None") return undefined;
+  return buildCoreBridge(orchestrator.value, sink.value);
+}
+
+async function callService(
   method: string,
   stateDir: string,
   params: Record<string, unknown>,
-): unknown {
+  bridge: BotCoreBridge | undefined,
+): Promise<unknown> {
   switch (method) {
     case "worktree.list":
       return { worktrees: listWorktrees(stateDir) };
@@ -398,8 +499,33 @@ function callService(
         text: asString(params.text),
         ...(params.threadId !== undefined ? { threadId: asString(params.threadId) } : {}),
       });
-    case "bot.message.wake":
-      return markWaking(stateDir, asString(params.botId), asString(params.messageId));
+    case "bot.message.wake": {
+      const botId = asString(params.botId);
+      const messageId = asString(params.messageId);
+      void getWakeableMessage(stateDir, botId, messageId);
+      if (bridge === undefined) {
+        throw new BridgeCoreUnavailableError(
+          "core orchestrator is not available in this runtime",
+        );
+      }
+      const message = await wakeViaBridge(stateDir, botId, messageId, bridge);
+      if (message.threadId !== null) {
+        await bridge.subscribeRunReceipts(message.threadId, (receipt) => {
+          try {
+            recordBridgeReply(
+              stateDir,
+              botId,
+              messageId,
+              String(receipt.output ?? receipt.status),
+              message.threadId ?? undefined,
+            );
+          } catch {
+            // 回执写回失败不中断事件订阅；生命周期与去重见交付风险说明。
+          }
+        });
+      }
+      return message;
+    }
     case "bot.message.reply":
       return replyToBot(stateDir, asString(params.botId), {
         replyToId: asString(params.replyToId),
@@ -481,6 +607,12 @@ function callService(
       );
     case "team.finish":
       return finishTeam(stateDir, asString(params.teamId), asString(params.status));
+    case "team.scan": {
+      const timeoutMs = parseOptionalMs(params.timeoutMs);
+      const graceMs = parseOptionalMs(params.graceMs);
+      collectWorkerReceipts(stateDir);
+      return scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs, graceMs });
+    }
   }
 }
 
@@ -490,6 +622,49 @@ function errorResponse(
   message: string,
 ): HttpServerResponse.Response {
   return HttpServerResponse.jsonUnsafe({ ok: false, error: { code, message } }, { status });
+}
+
+function mapServiceError(error: unknown): HttpServerResponse.Response {
+  if (error instanceof WorktreeNotFoundError) {
+    return errorResponse(404, "worktree_not_found", error.message);
+  }
+  if (error instanceof WorktreeValidationError) {
+    return errorResponse(400, "invalid_request", error.message);
+  }
+  if (error instanceof BotNotFoundError) {
+    return errorResponse(404, "bot_not_found", error.message);
+  }
+  if (error instanceof BotMessageNotFoundError) {
+    return errorResponse(404, "bot_message_not_found", error.message);
+  }
+  if (error instanceof ApprovalNotFoundError) {
+    return errorResponse(404, "approval_not_found", error.message);
+  }
+  if (error instanceof BotValidationError || error instanceof ApprovalInvalidStateError) {
+    return errorResponse(400, "invalid_request", error.message);
+  }
+  if (error instanceof BridgeThreadRequiredError) {
+    return errorResponse(400, "invalid_request", error.message);
+  }
+  if (error instanceof BridgeCoreUnavailableError) {
+    return errorResponse(503, "bridge_unavailable", error.message);
+  }
+  if (error instanceof BridgeDispatchError) {
+    return errorResponse(502, "bridge_dispatch_failed", error.message);
+  }
+  if (error instanceof TeamNotFoundError) {
+    return errorResponse(404, "team_not_found", error.message);
+  }
+  if (error instanceof TeamRoleNotFoundError) {
+    return errorResponse(404, "team_role_not_found", error.message);
+  }
+  if (error instanceof TeamValidationError || error instanceof TeamRoleValidationError) {
+    return errorResponse(400, "invalid_request", error.message);
+  }
+  if (error instanceof TeamExecutorError) {
+    return errorResponse(500, "team_executor_error", error.message);
+  }
+  return errorResponse(500, "internal_error", "unexpected error");
 }
 
 type AuthOutcome =
@@ -566,39 +741,17 @@ const rpcHandler = Effect.gen(function* () {
   }
 
   const stateDir = config.stateDir;
-  let result: unknown;
-  try {
-    result = callService(method, stateDir, paramsRecord);
-  } catch (error) {
-    if (error instanceof WorktreeNotFoundError) {
-      return errorResponse(404, "worktree_not_found", error.message);
-    }
-    if (error instanceof WorktreeValidationError) {
-      return errorResponse(400, "invalid_request", error.message);
-    }
-    if (error instanceof BotNotFoundError) {
-      return errorResponse(404, "bot_not_found", error.message);
-    }
-    if (error instanceof BotMessageNotFoundError) {
-      return errorResponse(404, "bot_message_not_found", error.message);
-    }
-    if (error instanceof ApprovalNotFoundError) {
-      return errorResponse(404, "approval_not_found", error.message);
-    }
-    if (error instanceof BotValidationError || error instanceof ApprovalInvalidStateError) {
-      return errorResponse(400, "invalid_request", error.message);
-    }
-    if (error instanceof TeamNotFoundError) {
-      return errorResponse(404, "team_not_found", error.message);
-    }
-    if (error instanceof TeamRoleNotFoundError) {
-      return errorResponse(404, "team_role_not_found", error.message);
-    }
-    if (error instanceof TeamValidationError || error instanceof TeamRoleValidationError) {
-      return errorResponse(400, "invalid_request", error.message);
-    }
-    return errorResponse(500, "internal_error", "unexpected error");
+  const bridge = resolveCoreBridge(yield* Effect.context<never>());
+  const settled = yield* Effect.promise(() =>
+    callService(method, stateDir, paramsRecord, bridge).then(
+      (value) => ({ ok: true as const, value }),
+      (error) => ({ ok: false as const, error }),
+    ),
+  );
+  if (!settled.ok) {
+    return mapServiceError(settled.error);
   }
+  const result = settled.value;
   return HttpServerResponse.jsonUnsafe({ ok: true, result }, { status: 200 });
 });
 

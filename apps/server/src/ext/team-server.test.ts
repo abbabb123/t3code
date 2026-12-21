@@ -334,3 +334,108 @@ it.effect("finish stamps completed and a second finish is 400", () =>
     assert.equal(second.status, 400);
   }),
 );
+
+it.effect("team.scan marks a timed-out team escalated with a timeout escalation", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+
+    const formed = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.form",
+      params: {
+        callerKind: "owner",
+        callerId: "owner-1",
+        projectDir,
+        members: [{ roleName: "builder" }],
+      },
+    });
+    const formedBody = (yield* formed.json) as RpcSuccess;
+    const view = formedBody.result as TeamView;
+
+    const scanned = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.scan",
+      params: { timeoutMs: "0", graceMs: "0" },
+    });
+    assert.equal(scanned.status, 200);
+    const scannedBody = (yield* scanned.json) as RpcSuccess;
+    const report = scannedBody.result as {
+      teamsEscalated: number;
+      membersFailed: number;
+      escalations: Array<{ reason: string }>;
+    };
+    assert.equal(report.teamsEscalated, 1);
+    assert.equal(report.membersFailed, 1);
+    assert.equal(report.escalations[0]?.reason, "timeout");
+
+    const fetched = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.get",
+      params: { teamId: view.team.id },
+    });
+    const fetchedBody = (yield* fetched.json) as RpcSuccess;
+    const after = fetchedBody.result as TeamView;
+    assert.equal(after.team.status, "escalated");
+  }),
+);
+
+it.effect("team.scan rejects a non-numeric graceMs with 400 invalid_request", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+
+    const response = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.scan",
+      params: { graceMs: "soon" },
+    });
+    assert.equal(response.status, 400);
+    const body = (yield* response.json) as RpcFailure;
+    assert.equal(body.error.code, "invalid_request");
+  }),
+);
+
+it.effect("a receipt against a finished team is rejected with 400", () =>
+  Effect.gen(function* () {
+    const { auth, client, baseUrl } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "builder", BUILDER_MD);
+
+    const formed = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.form",
+      params: {
+        callerKind: "owner",
+        callerId: "owner-1",
+        projectDir,
+        members: [{ roleName: "builder" }],
+      },
+    });
+    const formedBody = (yield* formed.json) as RpcSuccess;
+    const view = formedBody.result as TeamView;
+    const member = view.members[0];
+
+    yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.finish",
+      params: { teamId: view.team.id, status: "completed" },
+    });
+
+    const receipt = yield* rpcPost(client, baseUrl, operate.token, {
+      method: "team.receipt",
+      params: {
+        teamId: view.team.id,
+        memberId: member?.id ?? "",
+        outcome: "success",
+        summary: "改动完成",
+      },
+    });
+    assert.equal(receipt.status, 400);
+    const receiptBody = (yield* receipt.json) as RpcFailure;
+    assert.equal(receiptBody.error.code, "invalid_request");
+  }),
+);

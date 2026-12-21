@@ -41,6 +41,7 @@ import {
   type ApprovalFilter,
 } from "../store/bot.ts";
 import { openExtStore, type ExtStore } from "../store/sqlite.ts";
+import type { BotCoreBridge } from "../bridge/index.ts";
 
 export class BotNotFoundError extends Error {
   readonly _tag = "BotNotFoundError";
@@ -314,12 +315,32 @@ export function listBotMessageRecords(
   });
 }
 
+function requireWakeableMessage(
+  store: ExtStore,
+  botId: string,
+  messageId: string,
+): BotMessageRecord {
+  const existing = getBotMessage(store, messageId);
+  if (existing === null || existing.botId !== botId) {
+    throw new BotMessageNotFoundError(messageId);
+  }
+  if (
+    existing.direction !== "inbound" ||
+    existing.status !== "pending" ||
+    existing.wakeupState !== "queued"
+  ) {
+    throw new BotValidationError(
+      `message ${messageId} is ${existing.status}/${existing.wakeupState ?? "null"}, cannot be woken`,
+    );
+  }
+  return existing;
+}
+
 export function markWaking(stateDir: string, botId: string, messageId: string): BotMessageRecord {
   const now = new Date().toISOString();
   return withStore(stateDir, (store) => {
     requireBot(store, botId);
-    const existing = getBotMessage(store, messageId);
-    if (existing === null || existing.botId !== botId) throw new BotMessageNotFoundError(messageId);
+    const existing = requireWakeableMessage(store, botId, messageId);
     const updated = updateBotMessage(store, messageId, {
       status: existing.status,
       wakeupState: "waking",
@@ -330,6 +351,52 @@ export function markWaking(stateDir: string, botId: string, messageId: string): 
     writeOutboxCommand(botHomeDir(store, botId), updated, "waking");
     return updated;
   });
+}
+
+/** 只读校验：归属与可唤醒状态；供 RPC 层在判断核心可用性之前先抛 404/400。 */
+export function getWakeableMessage(
+  stateDir: string,
+  botId: string,
+  messageId: string,
+): BotMessageRecord {
+  return withStore(stateDir, (store) => {
+    requireBot(store, botId);
+    return requireWakeableMessage(store, botId, messageId);
+  });
+}
+
+/**
+ * 经核心桥接唤醒：先在扩展库校验归属与可唤醒状态，再经真实核心派发器派消息，
+ * 派发成功后才把信箱流转为 waking。核心不可用 / 拒绝派发时错误向上抛，不静默落盘冒充唤醒。
+ */
+export async function wakeViaBridge(
+  stateDir: string,
+  botId: string,
+  messageId: string,
+  bridge: BotCoreBridge,
+): Promise<BotMessageRecord> {
+  const existing = withStore(stateDir, (store) => {
+    requireBot(store, botId);
+    return requireWakeableMessage(store, botId, messageId);
+  });
+  await bridge.wake({
+    botId,
+    messageId,
+    text: existing.text,
+    threadId: existing.threadId,
+  });
+  return markWaking(stateDir, botId, messageId);
+}
+
+/** 核心 run 终态回执回调：把回复写回原 inbound 消息（复用 reply 状态机与回执语义）。 */
+export function recordBridgeReply(
+  stateDir: string,
+  botId: string,
+  replyToId: string,
+  text: string,
+  threadId?: string,
+): { reply: BotMessageRecord; original: BotMessageRecord } {
+  return replyToBot(stateDir, botId, { replyToId, text, threadId });
 }
 
 export function replyToBot(

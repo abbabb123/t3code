@@ -40,6 +40,7 @@ import {
   removeBot,
   replyToBot,
   submitApproval,
+  updateBotById,
   withdrawApproval,
   BotNotFoundError,
   BotMessageNotFoundError,
@@ -51,6 +52,7 @@ import {
   type BotRecord,
 } from "../../../../packages/ext/src/service/bot.ts";
 import {
+  collectWorkerReceipts,
   escalateTeam,
   finishTeam,
   formTeam,
@@ -64,6 +66,7 @@ import {
   TeamRoleValidationError,
   TeamValidationError,
 } from "../../../../packages/ext/src/service/team.ts";
+import { scanTeamTimeouts } from "../../../../packages/ext/src/service/teamScan.ts";
 
 const baseDirFlag = Flag.String("base-dir").pipe(
   Flag.withDescription(
@@ -155,6 +158,24 @@ const artifactFlag = Flag.String("artifact").pipe(
 );
 const reasonFlag = Flag.String("reason").pipe(Flag.optional);
 const detailFlag = Flag.String("detail").pipe(Flag.optional);
+const timeoutMsFlag = Flag.String("timeout-ms").pipe(
+  Flag.withDescription("Member timeout in milliseconds (default 10min)."),
+  Flag.optional,
+);
+const graceMsFlag = Flag.String("grace-ms").pipe(
+  Flag.withDescription("Missing-receipt grace period in milliseconds (default 60s)."),
+  Flag.optional,
+);
+
+function optionalMs(option: Option.Option<string>): number | undefined {
+  const raw = Option.getOrUndefined(option);
+  if (raw === undefined || raw.trim().length === 0) return undefined;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) {
+    throw new TeamValidationError("timeout-ms/grace-ms must be a non-negative number");
+  }
+  return parsed;
+}
 
 const t3HomeConfig = Config.String("T3CODE_HOME").pipe(
   Config.option,
@@ -455,6 +476,30 @@ const teamFinishCommand = Command.make("finish", {
   ),
 );
 
+const teamScanCommand = Command.make("scan", {
+  baseDir: baseDirFlag,
+  timeoutMs: timeoutMsFlag,
+  graceMs: graceMsFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Collect worker receipts and scan for timeout / missing-receipt escalations."),
+  Command.withHandler(({ baseDir, timeoutMs, graceMs, json }) =>
+    Effect.gen(function* () {
+      const stateDir = yield* resolveStateDir(baseDir);
+      collectWorkerReceipts(stateDir);
+      const report = scanTeamTimeouts(stateDir, new Date().toISOString(), {
+        timeoutMs: optionalMs(timeoutMs),
+        graceMs: optionalMs(graceMs),
+      });
+      yield* printOutput(() =>
+        json
+          ? JSON.stringify(report, null, 2)
+          : `escalated=${report.teamsEscalated} failed=${report.membersFailed} escalations=${report.escalations.length}`,
+      );
+    }),
+  ),
+);
+
 const teamCommand = Command.make("team").pipe(
   Command.withDescription("Manage one-off agent teams formed by the extension layer."),
   Command.withSubcommands([
@@ -466,6 +511,7 @@ const teamCommand = Command.make("team").pipe(
     teamReceiptCommand,
     teamEscalateCommand,
     teamFinishCommand,
+    teamScanCommand,
   ]),
 );
 
@@ -706,6 +752,37 @@ const botCreateCommand = Command.make("create", {
           ...(Option.isSome(role) ? { role: role.value } : {}),
           ...(Option.isSome(model) ? { model: model.value } : {}),
           tools: splitTools(tools),
+        });
+      } catch (error) {
+        return yield* failBotError(error);
+      }
+      yield* printOutput(() =>
+        json ? JSON.stringify(record, null, 2) : `${record.id} ${record.name}`,
+      );
+    }),
+  ),
+);
+
+const botUpdateCommand = Command.make("update", {
+  botId: Argument.String("bot-id"),
+  baseDir: baseDirFlag,
+  name: nameFlag,
+  role: roleFlag,
+  model: modelFlag,
+  tools: toolsFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Update a tracked bot's identity configuration."),
+  Command.withHandler(({ botId, baseDir, name, role, model, tools, json }) =>
+    Effect.gen(function* () {
+      const stateDir = yield* resolveStateDir(baseDir);
+      let record: BotRecord;
+      try {
+        record = updateBotById(stateDir, botId, {
+          ...(Option.isSome(name) ? { name: name.value } : {}),
+          ...(Option.isSome(role) ? { role: role.value } : {}),
+          ...(Option.isSome(model) ? { model: model.value } : {}),
+          ...(Option.isSome(tools) ? { tools: splitTools(tools) } : {}),
         });
       } catch (error) {
         return yield* failBotError(error);
@@ -1050,6 +1127,7 @@ const botCommand = Command.make("bot").pipe(
     botListCommand,
     botShowCommand,
     botCreateCommand,
+    botUpdateCommand,
     botRemoveCommand,
     memoryCommand,
     msgCommand,

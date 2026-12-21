@@ -21,6 +21,8 @@ import {
   replyToBot,
   submitApproval,
   updateBotById,
+  recordBridgeReply,
+  wakeViaBridge,
   withdrawApproval,
   ApprovalInvalidStateError,
   ApprovalNotFoundError,
@@ -183,6 +185,59 @@ describe("bot-service", () => {
     );
     const command = JSON.parse(NodeFS.readFileSync(outbox, "utf8")) as { wakeupState: string };
     expect(command.wakeupState).toEqual("waking");
+  });
+
+  it("markWaking rejects a message that is no longer pending", () => {
+    const stateDir = makeStateDir();
+    const bot = createBot(stateDir, { name: "Worker" });
+    const pending = dispatchToBot(stateDir, bot.id, { text: "wake me" });
+
+    // 已回复的消息不可再唤醒。
+    replyToBot(stateDir, bot.id, { replyToId: pending.id, text: "done" });
+    expect(() => markWaking(stateDir, bot.id, pending.id)).toThrow(BotValidationError);
+
+    // 归档消息不可再唤醒。
+    const archived = dispatchToBot(stateDir, bot.id, { text: "archive me" });
+    archiveMessage(stateDir, bot.id, archived.id);
+    expect(() => markWaking(stateDir, bot.id, archived.id)).toThrow(BotValidationError);
+
+    // 已处于 waking 的消息不可重复唤醒。
+    const waking = dispatchToBot(stateDir, bot.id, { text: "once" });
+    markWaking(stateDir, bot.id, waking.id);
+    expect(() => markWaking(stateDir, bot.id, waking.id)).toThrow(BotValidationError);
+  });
+
+  it("wakeViaBridge dispatches through the injected bridge before flipping waking", async () => {
+    const stateDir = makeStateDir();
+    const bot = createBot(stateDir, { name: "Worker" });
+    const message = dispatchToBot(stateDir, bot.id, { text: "fix the test", threadId: "thread_9" });
+    const dispatched: Array<{ threadId: string; text: string; messageId: string }> = [];
+    const bridge = {
+      wake: async (input: { botId: string; messageId: string; text: string; threadId: string | null }) => {
+        dispatched.push({ threadId: input.threadId ?? "", text: input.text, messageId: input.messageId });
+        return { threadId: input.threadId ?? "", commandId: "cmd_1", messageId: "msg_1", sequence: 3 };
+      },
+      subscribeRunReceipts: async () => () => {},
+    };
+
+    const waking = await wakeViaBridge(stateDir, bot.id, message.id, bridge);
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.threadId).toEqual("thread_9");
+    expect(dispatched[0]?.text).toEqual("fix the test");
+    expect(waking.wakeupState).toEqual("waking");
+  });
+
+  it("recordBridgeReply marks the original message replied with a receipt", () => {
+    const stateDir = makeStateDir();
+    const bot = createBot(stateDir, { name: "Worker" });
+    const original = dispatchToBot(stateDir, bot.id, { text: "answer" });
+
+    const { reply, original: answered } = recordBridgeReply(stateDir, bot.id, original.id, "bridge output");
+
+    expect(reply.direction).toEqual("outbound");
+    expect(answered.status).toEqual("replied");
+    expect(answered.receiptAt).not.toBeNull();
   });
 
   it("replyToBot records an outbound reply, links it and marks the original replied with a receipt", () => {

@@ -259,8 +259,9 @@ it.effect("mailbox dispatch, wake, reply and archive flow over RPC", () =>
       method: "bot.message.wake",
       params: { botId: bot.id, messageId: dispatch.id },
     });
-    const wakingBody = (yield* waking.json) as RpcSuccess;
-    assert.equal((wakingBody.result as BotMessageRecord).wakeupState, "waking");
+    const wakingBody = (yield* waking.json) as RpcFailure;
+    assert.equal(waking.status, 503);
+    assert.equal(wakingBody.error.code, "bridge_unavailable");
 
     const reply = yield* rpcPost(client, operate.token, {
       method: "bot.message.reply",
@@ -324,6 +325,102 @@ it.effect("approval submit, approve and double-decide invalidation over RPC", ()
     assert.equal(missing.status, 404);
     const missingBody = (yield* missing.json) as RpcFailure;
     assert.equal(missingBody.error.code, "approval_not_found");
+  }),
+);
+
+it.effect("unknown message id maps to 404 bot_message_not_found", () =>
+  Effect.gen(function* () {
+    const { auth, client } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+    const bot = (
+      (yield* (
+        yield* rpcPost(client, operate.token, {
+          method: "bot.create",
+          params: { name: "Worker" },
+        })
+      ).json) as RpcSuccess
+    ).result as BotRecord;
+
+    const missingWake = yield* rpcPost(client, operate.token, {
+      method: "bot.message.wake",
+      params: { botId: bot.id, messageId: "msg_missing" },
+    });
+    assert.equal(missingWake.status, 404);
+    const missingWakeBody = (yield* missingWake.json) as RpcFailure;
+    assert.equal(missingWakeBody.error.code, "bot_message_not_found");
+
+    const missingArchive = yield* rpcPost(client, operate.token, {
+      method: "bot.message.archive",
+      params: { botId: bot.id, messageId: "msg_missing" },
+    });
+    assert.equal(missingArchive.status, 404);
+    const missingArchiveBody = (yield* missingArchive.json) as RpcFailure;
+    assert.equal(missingArchiveBody.error.code, "bot_message_not_found");
+  }),
+);
+
+it.effect("reject and withdraw on an already decided approval are 400", () =>
+  Effect.gen(function* () {
+    const { auth, client } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+
+    const submitted = yield* rpcPost(client, operate.token, {
+      method: "bot.approval.submit",
+      params: { opType: "merge", target: "main" },
+    });
+    const approval = (yield* submitted.json) as RpcSuccess;
+    const approvalId = (approval.result as ApprovalRecord).id;
+
+    const approved = yield* rpcPost(client, operate.token, {
+      method: "bot.approval.approve",
+      params: { id: approvalId },
+    });
+    assert.equal(approved.status, 200);
+
+    const rejected = yield* rpcPost(client, operate.token, {
+      method: "bot.approval.reject",
+      params: { id: approvalId },
+    });
+    assert.equal(rejected.status, 400);
+    const rejectedBody = (yield* rejected.json) as RpcFailure;
+    assert.equal(rejectedBody.error.code, "invalid_request");
+
+    const withdrawn = yield* rpcPost(client, operate.token, {
+      method: "bot.approval.withdraw",
+      params: { id: approvalId },
+    });
+    assert.equal(withdrawn.status, 400);
+    const withdrawnBody = (yield* withdrawn.json) as RpcFailure;
+    assert.equal(withdrawnBody.error.code, "invalid_request");
+  }),
+);
+
+it.effect("missing required params are rejected with 400 invalid_request", () =>
+  Effect.gen(function* () {
+    const { auth, client } = yield* serveExtRpc;
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
+
+    const missingBotId = yield* rpcPost(client, operate.token, {
+      method: "bot.get",
+      params: {},
+    });
+    assert.equal(missingBotId.status, 400);
+    const missingBotIdBody = (yield* missingBotId.json) as RpcFailure;
+    assert.equal(missingBotIdBody.error.code, "invalid_request");
+
+    const missingText = yield* rpcPost(client, operate.token, {
+      method: "bot.message.dispatch",
+      params: { botId: "bot_x" },
+    });
+    assert.equal(missingText.status, 400);
+    const missingTextBody = (yield* missingText.json) as RpcFailure;
+    assert.equal(missingTextBody.error.code, "invalid_request");
   }),
 );
 

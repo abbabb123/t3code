@@ -1,0 +1,54 @@
+/**
+ * ext · 入口 SSR 冒烟（unit 项目，node 环境）：真实组件渲染首屏标记，
+ * 交互行为由同目录 .browser.test.tsx 覆盖（该项目在当前云环境无法起浏览器会话，见回报）。
+ */
+
+import { describe, expect, it } from "vite-plus/test";
+import { renderToStaticMarkup } from "react-dom/server";
+
+import { ExtSidebarPanel } from "./ExtSidebar";
+import { WorktreeSection } from "./WorktreeSection";
+import { ExtThreadBadges } from "./threadBadge";
+import type { ExtTransport } from "./rpc";
+
+const emptyTransport: ExtTransport = async (method) => {
+  switch (method) {
+    case "worktree.list":
+      return { worktrees: [] };
+    case "bot.list":
+      return { bots: [] };
+    case "bot.approval.list":
+      return { approvals: [] };
+    case "team.list":
+      return { teams: [] };
+    default:
+      return null;
+  }
+};
+
+describe("ext 入口 SSR 冒烟", () => {
+  it("侧栏渲染三个分区标签", () => {
+    const markup = renderToStaticMarkup(<ExtSidebarPanel transport={emptyTransport} />);
+    expect(markup).toContain("工作区");
+    expect(markup).toContain("Bot");
+    expect(markup).toContain("团队调用");
+  });
+
+  it("工作区分区外壳渲染", () => {
+    const markup = renderToStaticMarkup(<WorktreeSection transport={emptyTransport} />);
+    expect(markup).toContain("工作区");
+  });
+
+  it("thread 双标记渲染", () => {
+    const markup = renderToStaticMarkup(
+      <ExtThreadBadges botName="助手 Alpha" worktreeLabel="Apollo" />,
+    );
+    expect(markup).toContain("助手 Alpha");
+    expect(markup).toContain("Apollo");
+  });
+
+  it("无关联时 thread 标记不渲染", () => {
+    const markup = renderToStaticMarkup(<ExtThreadBadges />);
+    expect(markup).not.toContain("data-ext-thread-badges");
+  });
+});
