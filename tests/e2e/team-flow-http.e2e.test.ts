@@ -63,7 +63,10 @@ async function rpcCall(
 ): Promise<{ readonly status: number; readonly body: unknown }> {
   const res = await fetch(`${baseUrl}/ext/rpc`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(body),
   });
   const text = await res.text();
@@ -155,7 +158,16 @@ function makeProjectDir(): string {
   git(["init", "--quiet", "--initial-branch=main"]);
   NodeFS.writeFileSync(NodePath.join(projectDir, "README.md"), "team fixture\n", "utf8");
   git(["add", "--all"]);
-  git(["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "commit", "--quiet", "-m", "init"]);
+  git([
+    "-c",
+    "user.name=E2E",
+    "-c",
+    "user.email=e2e@example.invalid",
+    "commit",
+    "--quiet",
+    "-m",
+    "init",
+  ]);
   return projectDir;
 }
 
@@ -202,7 +214,11 @@ describe("team flows over a real served subprocess", () => {
   it("unauthenticated 401, read-only operate 403, read-only reads 200", async () => {
     const baseDir = makeBaseDir();
     const projectDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-team-proj-"));
-    writeRoleFile(NodePath.join(projectDir, ".t3", "team", "roles"), "planner.md", ROLE_MARKDOWN["planner.md"]!);
+    writeRoleFile(
+      NodePath.join(projectDir, ".t3", "team", "roles"),
+      "planner.md",
+      ROLE_MARKDOWN["planner.md"]!,
+    );
     writeSettings(baseDir, { workflowsEnabled: true });
     bundleEntry();
     let server: LiveServer | undefined;
@@ -242,7 +258,7 @@ describe("team flows over a real served subprocess", () => {
       });
       expect(listed.status).toBe(200);
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       NodeFS.rmSync(projectDir, { recursive: true, force: true });
       removeBundle();
@@ -296,7 +312,7 @@ describe("team flows over a real served subprocess", () => {
       });
       expect(roles.status).toBe(200);
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       NodeFS.rmSync(projectDir, { recursive: true, force: true });
       removeBundle();
@@ -332,7 +348,7 @@ describe("team flows over a real served subprocess", () => {
       expect(form.status).toBe(404);
       expect((form.body as RpcFailure).error.code).toBe("team_flow_not_registered");
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       NodeFS.rmSync(projectDir, { recursive: true, force: true });
       NodeFS.rmSync(emptyWorkflows, { recursive: true, force: true });
@@ -492,7 +508,8 @@ describe("team flows over a real served subprocess", () => {
       // list 含该流程；按 runId 也能取到同一条。
       const listed = await rpcCall(server.baseUrl, token, { method: "team.flow.list", params: {} });
       expect(listed.status).toBe(200);
-      const teams = (listed.body as { result: { teams: ReadonlyArray<{ teamId: string }> } }).result.teams;
+      const teams = (listed.body as { result: { teams: ReadonlyArray<{ teamId: string }> } }).result
+        .teams;
       expect(teams.map((team) => team.teamId)).toContain(view.teamId);
 
       const byRunId = await rpcCall(server.baseUrl, token, {
@@ -528,8 +545,13 @@ describe("team flows over a real served subprocess", () => {
       const idempotentView = (idempotent.body as { result: TeamFlowView }).result;
       expect(idempotentView.teamId).toBe(view.teamId);
       expect(idempotentView.runId).toBe(view.runId);
-      const listedAgain = await rpcCall(server.baseUrl, token, { method: "team.flow.list", params: {} });
-      const teamsAgain = (listedAgain.body as { result: { teams: ReadonlyArray<{ teamId: string }> } }).result.teams;
+      const listedAgain = await rpcCall(server.baseUrl, token, {
+        method: "team.flow.list",
+        params: {},
+      });
+      const teamsAgain = (
+        listedAgain.body as { result: { teams: ReadonlyArray<{ teamId: string }> } }
+      ).result.teams;
       expect(teamsAgain.length).toBe(beforeCount);
       expect(teamsAgain.map((team) => team.teamId)).toContain(view.teamId);
 
@@ -542,7 +564,14 @@ describe("team flows over a real served subprocess", () => {
       expect(cliShowView.teamId).toBe(view.teamId);
       expect(cliShowView.runId).toBe(view.runId);
       expect(cliShowView.status).toBe("escalated");
-      const cliRoles = runCli(baseDir, ["ext", "team", "roles", "--project-dir", projectDir, "--json"]);
+      const cliRoles = runCli(baseDir, [
+        "ext",
+        "team",
+        "roles",
+        "--project-dir",
+        projectDir,
+        "--json",
+      ]);
       const cliRolesBody = parseCliJson<RolesResult>(cliRoles.stdout);
       expect(cliRolesBody.roles.map((role) => role.name).sort()).toEqual([
         "builder",
@@ -562,7 +591,7 @@ describe("team flows over a real served subprocess", () => {
       }
 
       // 重启耐久：同一 baseDir 重新拉起，仍读到同一条 escalated 投影。
-      server.kill();
+      await server.kill();
       server = await startServe(baseDir, {
         devUrl: "http://127.0.0.1:5199",
         env: { T3_DEV_REPLAY_MAX_DELAY_MS: "0", T3CODE_WORKFLOWS: workflowsDir },
@@ -577,7 +606,7 @@ describe("team flows over a real served subprocess", () => {
       expect(afterRestartView.runId).toBe(view.runId);
       expect(afterRestartView.status).toBe("escalated");
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       NodeFS.rmSync(projectDir, { recursive: true, force: true });
       NodeFS.rmSync(workflowsDir, { recursive: true, force: true });
@@ -608,7 +637,7 @@ describe("team flows over a real served subprocess", () => {
         expect((res.body as RpcFailure).error.code).toBe("unknown_method");
       }
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       removeBundle();
     }

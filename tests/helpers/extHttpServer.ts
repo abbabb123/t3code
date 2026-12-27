@@ -12,9 +12,15 @@ const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 export const REPO_ROOT = NodePath.resolve(here, "..", "..");
 export const SERVER_CWD = NodePath.join(REPO_ROOT, "apps/server");
 const BIN_ENTRY = NodePath.join(SERVER_CWD, "src/bin.ts");
-export const BUNDLE_PATH = NodePath.join(SERVER_CWD, "dist", "t3-e2e-bin.mjs");
+export const BUNDLE_PATH = NodePath.join(SERVER_CWD, "dist", `t3-e2e-bin-${process.pid}.mjs`);
 
 const READY_TIMEOUT_MS = 240_000;
+
+/** Node 26 removed `--experimental-transform-types`; type stripping is on by default. */
+export function nodeTypeScriptLoaderArgs(): ReadonlyArray<string> {
+  const major = Number.parseInt(process.versions.node.split(".")[0] ?? "", 10);
+  return Number.isFinite(major) && major >= 26 ? [] : ["--experimental-transform-types"];
+}
 
 function resolveEsbuildBin(): string {
   const direct = NodePath.join(REPO_ROOT, "node_modules/.bin/esbuild");
@@ -47,7 +53,9 @@ export function bundleEntry(): string {
     { cwd: REPO_ROOT, encoding: "utf8", timeout: 120_000 },
   );
   if ((run.status ?? 1) !== 0) {
-    throw new Error(`esbuild bundle failed (exit ${run.status}): ${(run.stderr ?? "").slice(-500)}`);
+    throw new Error(
+      `esbuild bundle failed (exit ${run.status}): ${(run.stderr ?? "").slice(-500)}`,
+    );
   }
   return BUNDLE_PATH;
 }
@@ -67,13 +75,16 @@ export interface LiveServer {
   readonly baseUrl: string;
   readonly baseDir: string;
   readonly port: number;
-  kill(): void;
+  kill(): Promise<void>;
 }
 
 async function post(baseUrl: string, token: string | undefined, body: unknown) {
   const res = await fetch(`${baseUrl}/ext/rpc`, {
     method: "POST",
-    headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify(body),
   });
   return { status: res.status, body: (await res.text()) as string };
@@ -105,16 +116,21 @@ export async function startServe(
       ...(options?.env === undefined ? {} : { env: { ...process.env, ...options.env } }),
     },
   );
+  let stderrTail = "";
   proc.stdout.on("data", () => {});
-  proc.stderr.on("data", () => {});
+  proc.stderr.on("data", (chunk: Buffer | string) => {
+    stderrTail = `${stderrTail}${String(chunk)}`.slice(-4000);
+  });
   const baseUrl = `http://127.0.0.1:${port}`;
 
   const readyDeadline = Date.now() + READY_TIMEOUT_MS;
   const poll = async (): Promise<LiveServer> => {
-    const r = await post(baseUrl, undefined, { method: "worktree.list", params: {} }).catch((e) => ({
-      status: 0,
-      body: String(e),
-    }));
+    const r = await post(baseUrl, undefined, { method: "worktree.list", params: {} }).catch(
+      (e) => ({
+        status: 0,
+        body: String(e),
+      }),
+    );
     const starting = r.status === 0 || (r.status === 503 && r.body.includes("starting"));
     if (!starting) {
       return {
@@ -122,12 +138,31 @@ export async function startServe(
         baseUrl,
         baseDir,
         port,
-        kill() {
+        async kill() {
+          if (proc.exitCode !== null) return;
           proc.kill("SIGTERM");
+          await new Promise<void>((resolve) => {
+            if (proc.exitCode !== null) {
+              resolve();
+              return;
+            }
+            const timer = setTimeout(() => {
+              proc.kill("SIGKILL");
+              resolve();
+            }, 5_000);
+            proc.once("exit", () => {
+              clearTimeout(timer);
+              resolve();
+            });
+          });
         },
       };
     }
-    if (Date.now() > readyDeadline) throw new Error(`serve did not become ready within ${READY_TIMEOUT_MS}ms`);
+    if (Date.now() > readyDeadline) {
+      throw new Error(
+        `serve did not become ready within ${READY_TIMEOUT_MS}ms (last status ${r.status}: ${r.body.slice(0, 300)}; exit ${proc.exitCode}; stderr: ${stderrTail.slice(-800)})`,
+      );
+    }
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     return poll();
   };
@@ -137,7 +172,7 @@ export async function startServe(
 /** 经真实 CLI 子进程签发 scoped bearer token，写入与服务共享的 base-dir。 */
 export function issueToken(baseDir: string, scopes: ReadonlyArray<string>): string {
   const args = [
-    "--experimental-transform-types",
+    ...nodeTypeScriptLoaderArgs(),
     BIN_ENTRY,
     "auth",
     "session",
@@ -150,7 +185,11 @@ export function issueToken(baseDir: string, scopes: ReadonlyArray<string>): stri
   let lastStatus: number | null = null;
   let lastError = "";
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const run = spawnSync(process.execPath, args, { cwd: SERVER_CWD, encoding: "utf8", timeout: 120_000 });
+    const run = spawnSync(process.execPath, args, {
+      cwd: SERVER_CWD,
+      encoding: "utf8",
+      timeout: 120_000,
+    });
     lastStatus = run.status;
     lastError = (run.stderr ?? "").slice(-500);
     if ((run.status ?? 1) === 0) return (run.stdout ?? "").trim();
@@ -176,7 +215,7 @@ export function runCli(
 ): { readonly status: number; readonly stdout: string; readonly stderr: string } {
   const run = spawnSync(
     process.execPath,
-    ["--experimental-transform-types", BIN_ENTRY, ...args, "--base-dir", baseDir],
+    [...nodeTypeScriptLoaderArgs(), BIN_ENTRY, ...args, "--base-dir", baseDir],
     {
       cwd: SERVER_CWD,
       encoding: "utf8",
@@ -186,7 +225,9 @@ export function runCli(
   );
   const status = run.status ?? 1;
   if (!(options?.allowExit ?? [0]).includes(status)) {
-    throw new Error(`cli ${args[0] ?? ""} failed (exit ${status}): ${(run.stderr ?? "").slice(-800)}`);
+    throw new Error(
+      `cli ${args[0] ?? ""} failed (exit ${status}): ${(run.stderr ?? "").slice(-800)}`,
+    );
   }
   return { status, stdout: run.stdout ?? "", stderr: run.stderr ?? "" };
 }

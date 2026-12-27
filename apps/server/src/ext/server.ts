@@ -65,10 +65,7 @@ import {
   type BotCoreBridge,
   type BridgeStoredEvent,
 } from "../../../../packages/ext/src/bridge/index.ts";
-import type {
-  ApprovalStatus,
-  BotMessageStatus,
-} from "../../../../packages/ext/src/domain/bot.ts";
+import type { ApprovalStatus, BotMessageStatus } from "../../../../packages/ext/src/domain/bot.ts";
 import {
   listRoles,
   TeamFlowDisabledError,
@@ -81,7 +78,13 @@ import {
 } from "../../../../packages/ext/src/service/team.ts";
 import { createTeamFlowHost, type TeamFlowHost } from "./teamFlowHost.ts";
 
-type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray" | "stringRecord";
+type ParamKind =
+  | "string"
+  | "boolean"
+  | "stringNull"
+  | "stringArray"
+  | "objectArray"
+  | "stringRecord";
 
 interface ParamSpec {
   readonly kind: ParamKind;
@@ -247,10 +250,7 @@ const METHOD_TABLE: Readonly<Record<string, MethodEntry>> = {
   },
 };
 
-function validateParams(
-  entry: MethodEntry,
-  params: Record<string, unknown>,
-): string[] {
+function validateParams(entry: MethodEntry, params: Record<string, unknown>): string[] {
   const errors: string[] = [];
   for (const [key, spec] of Object.entries(entry.params)) {
     const value = params[key];
@@ -262,11 +262,7 @@ function validateParams(
       errors.push(`${key} must be a boolean`);
     } else if (spec.kind === "string" && typeof value !== "string") {
       errors.push(`${key} must be a string`);
-    } else if (
-      spec.kind === "stringNull" &&
-      value !== null &&
-      typeof value !== "string"
-    ) {
+    } else if (spec.kind === "stringNull" && value !== null && typeof value !== "string") {
       errors.push(`${key} must be a string or null`);
     } else if (
       spec.kind === "stringArray" &&
@@ -305,7 +301,9 @@ function asOptionalString(value: unknown): string | undefined {
 }
 
 function asStringArray(value: unknown): ReadonlyArray<string> {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 function asStringRecord(value: unknown): Readonly<Record<string, string>> {
@@ -363,9 +361,7 @@ function buildCoreBridge(orchestrator: OrchestratorV2Shape): BotCoreBridge {
             Stream.filter(
               (stored) => stored.event.threadId === threadId && stored.sequence > baseline,
             ),
-            Stream.runForEach((stored) =>
-              Effect.sync(() => onEvent(toBridgeStoredEvent(stored))),
-            ),
+            Stream.runForEach((stored) => Effect.sync(() => onEvent(toBridgeStoredEvent(stored)))),
           ),
         );
         return () => {
@@ -430,22 +426,12 @@ export async function callService(
     case "worktree.update":
       return updateWorktree(stateDir, asString(params.path), {
         ...(params.label !== undefined ? { label: asString(params.label) } : {}),
-        ...(params.projectId !== undefined
-          ? { projectId: asStringOrNull(params.projectId) }
-          : {}),
-        ...(params.parentId !== undefined
-          ? { parentId: asStringOrNull(params.parentId) }
-          : {}),
-        ...(params.owner !== undefined
-          ? { owner: asStringOrNull(params.owner) }
-          : {}),
+        ...(params.projectId !== undefined ? { projectId: asStringOrNull(params.projectId) } : {}),
+        ...(params.parentId !== undefined ? { parentId: asStringOrNull(params.parentId) } : {}),
+        ...(params.owner !== undefined ? { owner: asStringOrNull(params.owner) } : {}),
       });
     case "worktree.protect":
-      return setWorktreeProtected(
-        stateDir,
-        asString(params.path),
-        params.protected === true,
-      );
+      return setWorktreeProtected(stateDir, asString(params.path), params.protected === true);
     case "worktree.remove":
       removeWorktree(stateDir, asString(params.path));
       return { removed: true };
@@ -492,9 +478,7 @@ export async function callService(
       const messageId = asString(params.messageId);
       const wakeable = getWakeableMessage(stateDir, botId, messageId);
       if (bridge === undefined) {
-        throw new BridgeCoreUnavailableError(
-          "core orchestrator is not available in this runtime",
-        );
+        throw new BridgeCoreUnavailableError("core orchestrator is not available in this runtime");
       }
       const threadId = wakeable.threadId;
       let unsubscribe: (() => void) | undefined;
@@ -666,7 +650,12 @@ function mapServiceError(error: unknown): HttpServerResponse.HttpServerResponse 
 
 type AuthOutcome =
   | { readonly ok: true; readonly session: EnvironmentAuth.AuthenticatedSession }
-  | { readonly ok: false; readonly status: number; readonly code: string; readonly message: string };
+  | {
+      readonly ok: false;
+      readonly status: number;
+      readonly code: string;
+      readonly message: string;
+    };
 
 const rpcHandler = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
@@ -754,8 +743,6 @@ const rpcHandler = Effect.gen(function* () {
   return HttpServerResponse.jsonUnsafe({ ok: true, result }, { status: 200 });
 });
 
-export const extRpcRouteLayer = HttpRouter.add(
-  "POST",
-  "/ext/rpc",
-  rpcHandler,
-).pipe(Layer.provide(ServerHttp.layerApiBodyLimit));
+export const extRpcRouteLayer = HttpRouter.add("POST", "/ext/rpc", rpcHandler).pipe(
+  Layer.provide(ServerHttp.layerApiBodyLimit),
+);

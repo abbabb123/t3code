@@ -160,7 +160,7 @@ describe("parseRoleMarkdown", () => {
     expect(() =>
       parseRoleMarkdown(
         "roles/opts-no-model.md",
-        "---\nname: opts-no-model\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelOptions: [{\"id\":\"a\",\"value\":\"b\"}]\n---\n",
+        '---\nname: opts-no-model\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelOptions: [{"id":"a","value":"b"}]\n---\n',
       ),
     ).toThrow("modelOptions");
     expect(() =>
@@ -172,7 +172,7 @@ describe("parseRoleMarkdown", () => {
     expect(() =>
       parseRoleMarkdown(
         "roles/opts-bad-item.md",
-        "---\nname: opts-bad-item\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelInstance: local\nmodel: m\nmodelOptions: [{\"id\":\"a\"}]\n---\n",
+        '---\nname: opts-bad-item\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelInstance: local\nmodel: m\nmodelOptions: [{"id":"a"}]\n---\n',
       ),
     ).toThrow("modelOptions");
   });
@@ -253,7 +253,15 @@ describe("projections", () => {
         endedAt: "2026-01-01T00:02:00.000Z",
       },
     ],
-    questions: [{ name: "release", title: "审查已完成，是否继续？", kind: "team-gate", choices: ["继续", "暂停"], askedAt: "2026-01-01T00:03:00.000Z" }],
+    questions: [
+      {
+        name: "release",
+        title: "审查已完成，是否继续？",
+        kind: "team-gate",
+        choices: ["继续", "暂停"],
+        askedAt: "2026-01-01T00:03:00.000Z",
+      },
+    ],
   };
 
   it("projectTeamFlowView derives status from questions and passes through detail", () => {
@@ -286,7 +294,11 @@ describe("projections", () => {
 });
 
 describe("prepareTeamFlowStart", () => {
-  function makeRoles(projectDir: string): { readonly planner: string; readonly builder: string; readonly reviewer: string } {
+  function makeRoles(projectDir: string): {
+    readonly planner: string;
+    readonly builder: string;
+    readonly reviewer: string;
+  } {
     writeRole(projectDir, "planner", PLANNER_MD);
     writeRole(projectDir, "builder", BUILDER_MD);
     writeRole(projectDir, "reviewer", REVIEWER_MD);
@@ -338,7 +350,14 @@ describe("prepareTeamFlowStart", () => {
     const projectDir = makeProjectDir();
     const roles = makeRoles(projectDir);
     expect(() =>
-      prepareTeamFlowStart({ flow: "nope", callerKind: "owner", callerId: "x", projectDir, task: "t", roles }),
+      prepareTeamFlowStart({
+        flow: "nope",
+        callerKind: "owner",
+        callerId: "x",
+        projectDir,
+        task: "t",
+        roles,
+      }),
     ).toThrow(/unknown team flow "nope" \(available: feature-dev\)/);
   });
 
@@ -352,7 +371,13 @@ describe("prepareTeamFlowStart", () => {
       prepareTeamFlowStart({ callerKind: "owner", callerId: "  ", projectDir, task: "t", roles }),
     ).toThrow(TeamValidationError);
     expect(() =>
-      prepareTeamFlowStart({ callerKind: "owner", callerId: "x", projectDir: "   ", task: "t", roles }),
+      prepareTeamFlowStart({
+        callerKind: "owner",
+        callerId: "x",
+        projectDir: "   ",
+        task: "t",
+        roles,
+      }),
     ).toThrow(TeamValidationError);
     expect(() =>
       prepareTeamFlowStart({ callerKind: "owner", callerId: "x", projectDir, task: "   ", roles }),
@@ -469,9 +494,30 @@ describe("record / list / get", () => {
         projectDir: "/repo",
         task: "t",
         roles: {
-          planner: { name: "planner", prompt: "p", tools: [], runtimeMode: "auto", interactionMode: "default", model: null },
-          builder: { name: "builder", prompt: "b", tools: [], runtimeMode: "auto", interactionMode: "default", model: null },
-          reviewer: { name: "reviewer", prompt: "r", tools: [], runtimeMode: "auto", interactionMode: "default", model: null },
+          planner: {
+            name: "planner",
+            prompt: "p",
+            tools: [],
+            runtimeMode: "auto",
+            interactionMode: "default",
+            model: null,
+          },
+          builder: {
+            name: "builder",
+            prompt: "b",
+            tools: [],
+            runtimeMode: "auto",
+            interactionMode: "default",
+            model: null,
+          },
+          reviewer: {
+            name: "reviewer",
+            prompt: "r",
+            tools: [],
+            runtimeMode: "auto",
+            interactionMode: "default",
+            model: null,
+          },
         },
       },
       ...overrides,
@@ -491,12 +537,20 @@ describe("record / list / get", () => {
     const stateDir = makeStateDir();
     recordTeamFlowRun(
       stateDir,
-      preparedLike({ teamId: "tm_old0001", createdAt: "2026-01-01T00:00:00.000Z", payload: { ...preparedLike({}).payload, teamId: "tm_old0001" } }),
+      preparedLike({
+        teamId: "tm_old0001",
+        createdAt: "2026-01-01T00:00:00.000Z",
+        payload: { ...preparedLike({}).payload, teamId: "tm_old0001" },
+      }),
       "run-old",
     );
     recordTeamFlowRun(
       stateDir,
-      preparedLike({ teamId: "tm_new0002", createdAt: "2026-01-02T00:00:00.000Z", payload: { ...preparedLike({}).payload, teamId: "tm_new0002" } }),
+      preparedLike({
+        teamId: "tm_new0002",
+        createdAt: "2026-01-02T00:00:00.000Z",
+        payload: { ...preparedLike({}).payload, teamId: "tm_new0002" },
+      }),
       "run-new",
     );
 

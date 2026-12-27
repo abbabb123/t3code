@@ -45,7 +45,9 @@ export function useExtList<T>(
   });
   const [reloadToken, setReloadToken] = useState(0);
   const paramsRef = useRef(params);
-  paramsRef.current = params;
+  useEffect(() => {
+    paramsRef.current = params;
+  }, [params]);
 
   useEffect(() => {
     let cancelled = false;

@@ -189,7 +189,10 @@ class MemoryBridge {
         const record: ExtWorktreeRecord = {
           id: `wt_${this.seed.worktrees.length + 1}`,
           path: String(params.path),
-          label: typeof params.label === "string" && params.label.length > 0 ? params.label : String(params.path).split("/").pop(),
+          label:
+            typeof params.label === "string" && params.label.length > 0
+              ? params.label
+              : String(params.path).split("/").pop(),
           projectId: null,
           parentId: (params.parentId as string | null) ?? null,
           owner: (params.owner as string | null) ?? null,
@@ -338,12 +341,16 @@ describe("ExtSidebarPanel · 三分区", () => {
 
     await botTab.click();
     await expect.element(botPanel).toBeVisible();
-    expect(screen.container.querySelector('[role="tabpanel"][aria-label="工作区"]')).toHaveAttribute("hidden");
+    expect(
+      screen.container.querySelector('[role="tabpanel"][aria-label="工作区"]'),
+    ).toHaveAttribute("hidden");
     await expect.element(screen.getByText("助手 Alpha")).toBeVisible();
 
     await teamTab.click();
     await expect.element(teamPanel).toBeVisible();
-    expect(screen.container.querySelector('[role="tabpanel"][aria-label="Bot"]')).toHaveAttribute("hidden");
+    expect(screen.container.querySelector('[role="tabpanel"][aria-label="Bot"]')).toHaveAttribute(
+      "hidden",
+    );
 
     await worktreeTab.click();
     await expect.element(worktreePanel).toBeVisible();
@@ -508,7 +515,9 @@ describe("ExtSidebarPanel · 团队流程", () => {
     await expect.element(screen.getByText("修文档").first()).toBeVisible();
     const link = screen.getByRole("link", { name: "在 Workflows 中查看" });
     await expect.element(link).toBeVisible();
-    await expect.element(link).toHaveAttribute("href", expect.stringContaining("run=run_new01HQ2Z"));
+    await expect
+      .element(link)
+      .toHaveAttribute("href", expect.stringContaining("run=run_new01HQ2Z"));
   });
 
   it("服务失败：错误条同屏出现，任务输入不丢", async () => {
@@ -581,6 +590,6 @@ describe("ExtThreadBadges · thread 标记", () => {
 
   it("无关联时不渲染标记", async () => {
     await using screen = await render(<ExtThreadBadges />);
-    await expect(screen.container.querySelector('[data-ext-thread-badges]')).toBeNull();
+    await expect(screen.container.querySelector("[data-ext-thread-badges]")).toBeNull();
   });
 });

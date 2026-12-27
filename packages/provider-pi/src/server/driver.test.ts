@@ -257,9 +257,19 @@ it.layer(layerTest)("PiDriver maintenance", (it) => {
         );
         yield* fileSystem.chmod(wrapper, 0o755);
         const { spawner } = yield* makePiSpawner();
-        const instance = yield* create({ binaryPath: wrapper }).pipe(
-          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
-        );
+        // Keep host tools such as mise/brew off PATH: the fake spawner only completes `--version`,
+        // and a maintenance probe like `mise which` would otherwise wait on TestClock forever.
+        const instance = yield* PiDriver.create({
+          instanceId: ProviderInstanceId.make("pi-workspace-test"),
+          displayName: "My Pi",
+          accentColor: "#abcdef",
+          environment: [
+            { name: "PI_CODING_AGENT_DIR", value: "/isolated-pi", sensitive: false },
+            { name: "PATH", value: path.dirname(wrapper), sensitive: false },
+          ],
+          enabled: true,
+          config: { ...PiDriver.defaultConfig(), binaryPath: wrapper },
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner));
 
         const capabilities = yield* instance.snapshot.resolveMaintenance();
 

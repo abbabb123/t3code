@@ -2,14 +2,14 @@
 
 ## 切口核对
 
-| 核对项 | 结论 | 证据 |
-|---|---|---|
-| 核心文件零改动 | 通过：`apps/server/src/server.ts`、`binCli.ts`、`storageCleanup*` 无 diff | `git diff --name-only` |
-| 核心代码无 team 字样 | 通过：核心 `server.ts` / `binCli.ts` 仅含既有 “T3 team” 文案，无新增 team 逻辑 | grep 复核 |
-| 写域集中在 ext 白名单 | 通过：新增全在 `packages/ext/src/` 与 `apps/server/src/ext/`；共享底座只做最小挂接 | 变更清单 |
-| 共享底座改动行数 | `sqlite.ts` +2（import 与建表 hook）；`cli.ts` 注册 `teamCommand`；`server.ts` 方法表 / 参数类型 / service 分支 / 错误映射 | 见 CHANGES.md 行数统计 |
-| 不依赖 bot 线代码 | 通过：bot 成员仅 `kind=bot + botId` 落库，无 import bot 包 | `service/team.ts` import 清单 |
-| 规则不进接线层 | 通过：CLI / RPC 只做参数解析与错误翻译，状态机 / 校验 / 升级全在 service | `cli.ts`、`server.ts` |
+| 核对项                | 结论                                                                                                                       | 证据                          |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------- | ----------------------------- |
+| 核心文件零改动        | 通过：`apps/server/src/server.ts`、`binCli.ts`、`storageCleanup*` 无 diff                                                  | `git diff --name-only`        |
+| 核心代码无 team 字样  | 通过：核心 `server.ts` / `binCli.ts` 仅含既有 “T3 team” 文案，无新增 team 逻辑                                             | grep 复核                     |
+| 写域集中在 ext 白名单 | 通过：新增全在 `packages/ext/src/` 与 `apps/server/src/ext/`；共享底座只做最小挂接                                         | 变更清单                      |
+| 共享底座改动行数      | `sqlite.ts` +2（import 与建表 hook）；`cli.ts` 注册 `teamCommand`；`server.ts` 方法表 / 参数类型 / service 分支 / 错误映射 | 见 CHANGES.md 行数统计        |
+| 不依赖 bot 线代码     | 通过：bot 成员仅 `kind=bot + botId` 落库，无 import bot 包                                                                 | `service/team.ts` import 清单 |
+| 规则不进接线层        | 通过：CLI / RPC 只做参数解析与错误翻译，状态机 / 校验 / 升级全在 service                                                   | `cli.ts`、`server.ts`         |
 
 ## 不变量核对
 

@@ -102,9 +102,7 @@ describe("worktree-service", () => {
     const missing = NodePath.join(stateDir, "does-not-exist");
 
     expect(() => getWorktree(stateDir, missing)).toThrow(WorktreeNotFoundError);
-    expect(() => setWorktreeProtected(stateDir, missing, true)).toThrow(
-      WorktreeNotFoundError,
-    );
+    expect(() => setWorktreeProtected(stateDir, missing, true)).toThrow(WorktreeNotFoundError);
     expect(() => removeWorktree(stateDir, missing)).toThrow(WorktreeNotFoundError);
   });
 
@@ -142,9 +140,9 @@ describe("worktree-service", () => {
     const stateDir = makeStateDir();
     const worktreePath = makeWorktreePath();
 
-    expect(() =>
-      createWorktree(stateDir, { path: worktreePath, label: "   " }),
-    ).toThrow(WorktreeValidationError);
+    expect(() => createWorktree(stateDir, { path: worktreePath, label: "   " })).toThrow(
+      WorktreeValidationError,
+    );
     expect(listWorktrees(stateDir).length).toEqual(0);
   });
 
@@ -154,9 +152,7 @@ describe("worktree-service", () => {
 
     const record = createWorktree(stateDir, { path: worktreePath });
 
-    expect(record.label).toEqual(
-      NodePath.basename(NodeFS.realpathSync(worktreePath)),
-    );
+    expect(record.label).toEqual(NodePath.basename(NodeFS.realpathSync(worktreePath)));
   });
 
   it("creates the ext_worktree table with the schema columns unchanged", () => {
@@ -281,9 +277,9 @@ describe("worktree-service", () => {
       projectId: "proj_1",
     });
 
-    expect(() =>
-      updateWorktree(stateDir, created.path, { label: "   " }),
-    ).toThrow(WorktreeValidationError);
+    expect(() => updateWorktree(stateDir, created.path, { label: "   " })).toThrow(
+      WorktreeValidationError,
+    );
 
     const unchanged = getWorktree(stateDir, created.path);
     expect(unchanged.label).toEqual("Demo");
@@ -335,9 +331,7 @@ describe("worktree-service", () => {
     expect(() => createWorktree(stateDir, { path: "   " })).toThrow(WorktreeValidationError);
 
     const created = createWorktree(stateDir, { path: makeWorktreePath() });
-    expect(() => updateWorktree(stateDir, "", { owner: "bot_y" })).toThrow(
-      WorktreeValidationError,
-    );
+    expect(() => updateWorktree(stateDir, "", { owner: "bot_y" })).toThrow(WorktreeValidationError);
     expect(() => updateWorktree(stateDir, "   ", { owner: "bot_y" })).toThrow(
       WorktreeValidationError,
     );

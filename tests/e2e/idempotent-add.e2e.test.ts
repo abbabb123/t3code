@@ -10,7 +10,9 @@ import { makeBaseDir, removeBaseDir, runExtWorktree } from "../helpers/extCliHel
 describe("ext worktree add idempotency (real subprocess)", () => {
   it("adding the same path twice returns the same id and keeps one record", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       const first = runExtWorktree(["add", wtDir], baseDir);
       const second = runExtWorktree(["add", wtDir], baseDir);

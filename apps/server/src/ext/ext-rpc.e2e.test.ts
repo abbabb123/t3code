@@ -10,10 +10,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -44,9 +41,7 @@ const baseNodeLayer = Layer.mergeAll(
 
 function serveExtRpc() {
   const baseDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ext-e2e-"));
-  const config = ServerConfig.layerTest(process.cwd(), baseDir).pipe(
-    Layer.provide(baseNodeLayer),
-  );
+  const config = ServerConfig.layerTest(process.cwd(), baseDir).pipe(Layer.provide(baseNodeLayer));
   const authLayer = EnvironmentAuth.layer.pipe(
     Layer.provide(ManagedPolicy.layerTest()),
     Layer.provide(SqlitePersistence.layerMemory),

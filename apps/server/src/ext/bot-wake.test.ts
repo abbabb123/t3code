@@ -88,7 +88,9 @@ describe("bot.message.wake service flow", () => {
       const messages = listBotMessageRecords(stateDir, bot.id);
       const reply = messages.find(
         (entry) =>
-          entry.direction === "outbound" && entry.kind === "reply" && entry.replyToId === message.id,
+          entry.direction === "outbound" &&
+          entry.kind === "reply" &&
+          entry.replyToId === message.id,
       );
       expect(reply?.text).toEqual("assistant reply");
       expect(stopCalls).toEqual(1);
@@ -140,7 +142,11 @@ describe("bot.message.wake service flow", () => {
     await Effect.runPromise(
       PubSub.publish(pubsub, {
         sequence: 1,
-        event: { type: "run.updated", threadId: "thread_1", payload: { status: "completed", runId: "run_live" } },
+        event: {
+          type: "run.updated",
+          threadId: "thread_1",
+          payload: { status: "completed", runId: "run_live" },
+        },
       }),
     );
     for (let i = 0; i < 50 && received.length === 0; i += 1) {
@@ -153,7 +159,11 @@ describe("bot.message.wake service flow", () => {
     await Effect.runPromise(
       PubSub.publish(pubsub, {
         sequence: 2,
-        event: { type: "run.updated", threadId: "thread_1", payload: { status: "failed", runId: "run_after_stop" } },
+        event: {
+          type: "run.updated",
+          threadId: "thread_1",
+          payload: { status: "failed", runId: "run_after_stop" },
+        },
       }),
     );
     await new Promise((resolve) => setTimeout(resolve, 10));

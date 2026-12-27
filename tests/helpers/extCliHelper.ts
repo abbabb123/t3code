@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import { spawnSync } from "node:child_process";
 import * as NodeURL from "node:url";
 
+import { nodeTypeScriptLoaderArgs } from "./extHttpServer.ts";
+
 const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 const repoRoot = NodePath.resolve(here, "..", "..");
 const binEntry = NodePath.join(repoRoot, "apps/server/src/bin.ts");
@@ -38,7 +40,7 @@ export function protectionManifest(baseDir: string): string {
 export function runExtWorktree(args: ReadonlyArray<string>, baseDir: string): ExtCliResult {
   const proc = spawnSync(
     process.execPath,
-    ["--experimental-transform-types", binEntry, "ext", "worktree", ...args, "--base-dir", baseDir],
+    [...nodeTypeScriptLoaderArgs(), binEntry, "ext", "worktree", ...args, "--base-dir", baseDir],
     { cwd: serverCwd, encoding: "utf8", input: undefined, timeout: 30_000 },
   );
   return {
@@ -52,7 +54,7 @@ export function runExtWorktree(args: ReadonlyArray<string>, baseDir: string): Ex
 export function runExtBot(args: ReadonlyArray<string>, baseDir: string): ExtCliResult {
   const proc = spawnSync(
     process.execPath,
-    ["--experimental-transform-types", binEntry, "ext", "bot", ...args, "--base-dir", baseDir],
+    [...nodeTypeScriptLoaderArgs(), binEntry, "ext", "bot", ...args, "--base-dir", baseDir],
     { cwd: serverCwd, encoding: "utf8", input: undefined, timeout: 30_000 },
   );
   return {

@@ -10,7 +10,9 @@ import { makeBaseDir, removeBaseDir, runExtWorktree } from "../helpers/extCliHel
 describe("ext path normalization and invalid input (real subprocess)", () => {
   it("trailing slash resolves to the same record; empty path and unknown protect reject", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       const added = runExtWorktree(["add", `${wtDir}/`], baseDir);
       expect(added.exit).toBe(0);

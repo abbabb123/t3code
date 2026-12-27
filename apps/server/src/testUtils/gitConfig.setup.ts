@@ -3,6 +3,8 @@ const entries: ReadonlyArray<readonly [key: string, value: string]> = [
   ["core.autocrlf", "false"],
   ["core.filemode", "false"],
   ["core.longpaths", "true"],
+  // Host fsmonitor leaves a Unix socket in .git that fixture copies cannot clone.
+  ["core.fsmonitor", "false"],
   ["commit.gpgsign", "false"],
   ["tag.gpgsign", "false"],
   ["init.defaultBranch", "main"],

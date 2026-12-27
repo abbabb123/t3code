@@ -10,7 +10,9 @@ import { makeBaseDir, removeBaseDir, runExtWorktree } from "../helpers/extCliHel
 describe("ext worktree add (real subprocess)", () => {
   it("add prints wt_<id> <path> and persists a record whose label defaults to the path tail", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       const added = runExtWorktree(["add", wtDir], baseDir);
       expect(added.exit).toBe(0);

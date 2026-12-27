@@ -8,12 +8,14 @@ import { describe, expect, it } from "vite-plus/test";
 import { makeBaseDir, removeBaseDir, runExtWorktree } from "../helpers/extCliHelper.ts";
 
 describe("ext worktree rm (real subprocess)", () => {
-  it(
-    "rm removes the record; json reports removed:true; missing path exits non-zero with not found",
-    () => {
+  it("rm removes the record; json reports removed:true; missing path exits non-zero with not found", () => {
     const baseDir = makeBaseDir();
-    const textDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
-    const jsonDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const textDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
+    const jsonDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       expect(runExtWorktree(["add", textDir], baseDir).exit).toBe(0);
       expect(runExtWorktree(["add", jsonDir], baseDir).exit).toBe(0);

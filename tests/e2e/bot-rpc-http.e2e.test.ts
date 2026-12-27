@@ -63,7 +63,10 @@ describe("ext bot RPC over a real served subprocess", () => {
       const created = await fetch(`${server.baseUrl}/ext/rpc`, {
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${operateToken}` },
-        body: JSON.stringify({ method: "bot.create", params: { name: "Reviewer", tools: ["git"] } }),
+        body: JSON.stringify({
+          method: "bot.create",
+          params: { name: "Reviewer", tools: ["git"] },
+        }),
       });
       const createdBody = (await created.json()) as RpcSuccess;
       expect(created.status).toBe(200);
@@ -107,7 +110,7 @@ describe("ext bot RPC over a real served subprocess", () => {
       expect(unknown.status).toBe(404);
       expect(unknownBody.error.code).toBe("unknown_method");
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       removeBundle();
       const homeAfter = NodeFS.existsSync(homeT3) ? NodeFS.readdirSync(homeT3) : [];

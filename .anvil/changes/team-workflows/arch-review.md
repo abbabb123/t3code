@@ -26,14 +26,14 @@ updated: 2026-12-27
 
 **A 主轴与步骤:**
 
-| 主轴·步 | owner | 文件 | 操作 |
-| --- | --- | --- | --- |
-| 发起流程（主要） | ext 服务层 | `packages/ext/src/service/team.ts` `prepareTeamFlowStart` | 读角色定义、拼 Workflow 启动 payload、生成幂等键 |
-| 发起流程（主要） | ext 薄宿主 | `apps/server/src/ext/teamFlowHost.ts` `form` | `await ensureEnabled()` → `Workflows.start` → 落薄索引 → `Workflows.get` 投影 |
-| 列表 / 详情（主要） | ext 薄宿主 | `teamFlowHost.ts` `list`/`get` | `await ensureEnabled()` → 读索引 → `Workflows.list/get/questions` 投影 |
-| 角色查询（局部） | ext 服务层 | `service/team.ts` `listRoles` | 本地扫 `.t3/team/roles`，不经核心 |
-| Web 入口（局部） | Web ext | `TeamSection.tsx` | 发起表单 / 只读列表 / 步骤与问题 / 跳转 `/workflows?run=<runId>` |
-| CLI 入口（局部） | server CLI | `cli.ts` | `roles` 本地；`list`/`show`/`form` 经运行中服务器 RPC |
+| 主轴·步             | owner      | 文件                                                      | 操作                                                                          |
+| ------------------- | ---------- | --------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| 发起流程（主要）    | ext 服务层 | `packages/ext/src/service/team.ts` `prepareTeamFlowStart` | 读角色定义、拼 Workflow 启动 payload、生成幂等键                              |
+| 发起流程（主要）    | ext 薄宿主 | `apps/server/src/ext/teamFlowHost.ts` `form`              | `await ensureEnabled()` → `Workflows.start` → 落薄索引 → `Workflows.get` 投影 |
+| 列表 / 详情（主要） | ext 薄宿主 | `teamFlowHost.ts` `list`/`get`                            | `await ensureEnabled()` → 读索引 → `Workflows.list/get/questions` 投影        |
+| 角色查询（局部）    | ext 服务层 | `service/team.ts` `listRoles`                             | 本地扫 `.t3/team/roles`，不经核心                                             |
+| Web 入口（局部）    | Web ext    | `TeamSection.tsx`                                         | 发起表单 / 只读列表 / 步骤与问题 / 跳转 `/workflows?run=<runId>`              |
+| CLI 入口（局部）    | server CLI | `cli.ts`                                                  | `roles` 本地；`list`/`show`/`form` 经运行中服务器 RPC                         |
 
 **B 归属方（owner）:**
 
@@ -54,22 +54,22 @@ updated: 2026-12-27
 
 **重叠检查记录:**
 
-| Pass | Item | Owners(path:line) | Verdict | 理由 / 选定 owner | 改什么 |
-| --- | --- | --- | --- | --- | --- |
-| 1 | 流程状态归属 | 服务层 `deriveTeamFlowStatus`（`domain/team.ts:319-335`）；薄宿主只透传 `run.status`（`teamFlowHost.ts:138`） | 一个 owner | 状态归并规则唯一在服务层；宿主不二次判状态 | 无 |
-| 2 | off 判定 | 薄宿主 `ensureEnabled`（`teamFlowHost.ts:180-181`）；核心 `Workflows.off` 仅被引用不被改动 | 分开 | 宿主负责把 off 信号翻译成 `TeamFlowDisabledError`；核心 off 行为归核心 | 无 |
-| 3 | 索引行写入 | 服务层 `recordTeamFlowRun`（`service/team.ts`）；宿主 `form` 只调用不直写 SQL | 一个 owner | 持久化唯一在 ext 服务层 | 无 |
-| 4 | 错误码 HTTP 映射 | `server.ts` `mapServiceError`（`server.ts:618-660`）；宿主抛扩展层错误类 | 分开 | 错误类归宿主 / 服务层，HTTP status + code 归接线层 | 无 |
+| Pass | Item             | Owners(path:line)                                                                                             | Verdict    | 理由 / 选定 owner                                                      | 改什么 |
+| ---- | ---------------- | ------------------------------------------------------------------------------------------------------------- | ---------- | ---------------------------------------------------------------------- | ------ |
+| 1    | 流程状态归属     | 服务层 `deriveTeamFlowStatus`（`domain/team.ts:319-335`）；薄宿主只透传 `run.status`（`teamFlowHost.ts:138`） | 一个 owner | 状态归并规则唯一在服务层；宿主不二次判状态                             | 无     |
+| 2    | off 判定         | 薄宿主 `ensureEnabled`（`teamFlowHost.ts:180-181`）；核心 `Workflows.off` 仅被引用不被改动                    | 分开       | 宿主负责把 off 信号翻译成 `TeamFlowDisabledError`；核心 off 行为归核心 | 无     |
+| 3    | 索引行写入       | 服务层 `recordTeamFlowRun`（`service/team.ts`）；宿主 `form` 只调用不直写 SQL                                 | 一个 owner | 持久化唯一在 ext 服务层                                                | 无     |
+| 4    | 错误码 HTTP 映射 | `server.ts` `mapServiceError`（`server.ts:618-660`）；宿主抛扩展层错误类                                      | 分开       | 错误类归宿主 / 服务层，HTTP status + code 归接线层                     | 无     |
 
 **D 计划依赖图:**
 
-| From | To | 主轴步骤 | 允许 / 禁止 |
-| --- | --- | --- | --- |
-| `apps/server/src/ext/teamFlowHost.ts` | `apps/server/src/workflows/Workflows.ts`（只读 import） | form/list/get 调用 | 允许：薄接线层只读引用核心服务 |
-| `apps/server/src/ext/teamFlowHost.ts` | `@t3tools/contracts`（type-only `WorkflowQuestion`） | 问题投影 | 允许：类型只读 |
-| `apps/server/src/ext/server.ts` | `packages/ext/src/service/team.ts` | roles/form/list/get | 允许：ext 服务层在上游 |
-| `packages/ext/src/**` | 核心 `apps/server/src/**` | — | 禁止：反向依赖；grep 无命中 |
-| `packages/ext/src/**` | `@t3tools/*` 运行时 import | — | 禁止：grep 无非类型 import |
+| From                                  | To                                                      | 主轴步骤            | 允许 / 禁止                    |
+| ------------------------------------- | ------------------------------------------------------- | ------------------- | ------------------------------ |
+| `apps/server/src/ext/teamFlowHost.ts` | `apps/server/src/workflows/Workflows.ts`（只读 import） | form/list/get 调用  | 允许：薄接线层只读引用核心服务 |
+| `apps/server/src/ext/teamFlowHost.ts` | `@t3tools/contracts`（type-only `WorkflowQuestion`）    | 问题投影            | 允许：类型只读                 |
+| `apps/server/src/ext/server.ts`       | `packages/ext/src/service/team.ts`                      | roles/form/list/get | 允许：ext 服务层在上游         |
+| `packages/ext/src/**`                 | 核心 `apps/server/src/**`                               | —                   | 禁止：反向依赖；grep 无命中    |
+| `packages/ext/src/**`                 | `@t3tools/*` 运行时 import                              | —                   | 禁止：grep 无非类型 import     |
 
 **删除项与替代:**
 

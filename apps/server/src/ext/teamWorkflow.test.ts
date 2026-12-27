@@ -76,8 +76,7 @@ const fakeAgents = () => {
       result: (started) => Deferred.await(turn(started.turnId).ended),
       interrupt: () => Effect.succeed("stopped" as const),
     }),
-    started: (runId: string, step: string) =>
-      Deferred.await(turn(`${runId}/${step}/0`).started),
+    started: (runId: string, step: string) => Deferred.await(turn(`${runId}/${step}/0`).started),
     end: (runId: string, step: string, result: Partial<AgentResult>) =>
       Deferred.succeed(turn(`${runId}/${step}/0`).ended, {
         ending: "completed" as const,
@@ -179,11 +178,9 @@ it.effect(
       yield* boot(
         Effect.gen(function* () {
           const workflows = yield* Workflows.Workflows;
-          const { runId } = yield* workflows.start(
-            "team-feature-dev",
-            makePayload(),
-            { idempotencyKey: "happy" },
-          );
+          const { runId } = yield* workflows.start("team-feature-dev", makePayload(), {
+            idempotencyKey: "happy",
+          });
 
           yield* agents.started(runId, "plan");
           yield* agents.end(runId, "plan", { output: { spec: "计划：加导出按钮" } });
@@ -208,17 +205,10 @@ it.effect(
           expect(gate.request.choices).toEqual(["继续", "暂停"]);
 
           yield* workflows.answer(runId, "release", { choice: "继续" });
-          const done = yield* workflows.waitFor(
-            runId,
-            (run) => run.status === "completed",
-          );
+          const done = yield* workflows.waitFor(runId, (run) => run.status === "completed");
           expect(done.result).toEqual({ ok: true });
 
-          expect(agents.starts.map((s) => s.origin.step)).toEqual([
-            "plan",
-            "implement",
-            "review",
-          ]);
+          expect(agents.starts.map((s) => s.origin.step)).toEqual(["plan", "implement", "review"]);
 
           const planStart = agents.starts[0];
           expect(planStart.launch?.runtimeMode).toEqual("auto");
@@ -246,11 +236,9 @@ it.effect("blocking > 0：review 之后先跑 fix，fix 在闸门之前", () =>
     yield* boot(
       Effect.gen(function* () {
         const workflows = yield* Workflows.Workflows;
-        const { runId } = yield* workflows.start(
-          "team-feature-dev",
-          makePayload(),
-          { idempotencyKey: "blocking" },
-        );
+        const { runId } = yield* workflows.start("team-feature-dev", makePayload(), {
+          idempotencyKey: "blocking",
+        });
 
         yield* agents.started(runId, "plan");
         yield* agents.end(runId, "plan", { output: { spec: "计划：加导出按钮" } });
@@ -277,10 +265,7 @@ it.effect("blocking > 0：review 之后先跑 fix，fix 在闸门之前", () =>
         ]);
 
         yield* workflows.answer(runId, "release", { choice: "继续" });
-        const done = yield* workflows.waitFor(
-          runId,
-          (run) => run.status === "completed",
-        );
+        const done = yield* workflows.waitFor(runId, (run) => run.status === "completed");
         expect(done.result).toEqual({ ok: true });
       }),
       engineLayer,
@@ -294,11 +279,9 @@ it.effect("闸门选「暂停」：run 终止为 stopped，detail 含人工闸�
     yield* boot(
       Effect.gen(function* () {
         const workflows = yield* Workflows.Workflows;
-        const { runId } = yield* workflows.start(
-          "team-feature-dev",
-          makePayload(),
-          { idempotencyKey: "pause" },
-        );
+        const { runId } = yield* workflows.start("team-feature-dev", makePayload(), {
+          idempotencyKey: "pause",
+        });
 
         yield* agents.started(runId, "plan");
         yield* agents.end(runId, "plan", { output: { spec: "计划：加导出按钮" } });
@@ -315,10 +298,7 @@ it.effect("闸门选「暂停」：run 终止为 stopped，detail 含人工闸�
         );
         yield* workflows.answer(runId, "release", { choice: "暂停" });
 
-        const stopped = yield* workflows.waitFor(
-          runId,
-          (run) => run.status === "stopped",
-        );
+        const stopped = yield* workflows.waitFor(runId, (run) => run.status === "stopped");
         expect(stopped.status).toEqual("stopped");
         expect(stopped.detail).toEqual("人工闸门暂停");
       }),
@@ -358,11 +338,9 @@ it.effect("角色 model 为 null：agent start 收到 model undefined（不传�
         const payload = makePayload();
         (payload.roles as Record<string, { model: unknown }>).reviewer.model = null;
 
-        const { runId } = yield* workflows.start(
-          "team-feature-dev",
-          payload,
-          { idempotencyKey: "null-model" },
-        );
+        const { runId } = yield* workflows.start("team-feature-dev", payload, {
+          idempotencyKey: "null-model",
+        });
 
         yield* agents.started(runId, "plan");
         yield* agents.end(runId, "plan", { output: { spec: "计划" } });
@@ -379,10 +357,7 @@ it.effect("角色 model 为 null：agent start 收到 model undefined（不传�
         );
         yield* workflows.answer(runId, "release", { choice: "继续" });
 
-        const done = yield* workflows.waitFor(
-          runId,
-          (run) => run.status === "completed",
-        );
+        const done = yield* workflows.waitFor(runId, (run) => run.status === "completed");
         expect(done.result).toEqual({ ok: true });
         expect(agents.starts.length).toEqual(3);
         for (const start of agents.starts) {

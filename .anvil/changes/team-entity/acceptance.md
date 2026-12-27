@@ -5,15 +5,15 @@
 
 ## 测试结果
 
-| 层 | 文件 | 命令 | 通过 / 总数 | 证据 |
-|---|---|---|---|---|
-| service | `packages/ext/src/service/team.test.ts` | `vp test run packages/ext/src/service/team.test.ts` | 13 / 13 | `evidence/process-internal.log` |
-| CLI 进程内 | `apps/server/src/ext/team-cli.test.ts` | `vp test run apps/server/src/ext/team-cli.test.ts` | 5 / 5 | `evidence/process-internal.log` |
-| RPC 进程内 | `apps/server/src/ext/team-server.test.ts` | `vp test run apps/server/src/ext/team-server.test.ts` | 8 / 8 | `evidence/process-internal.log` |
-| 既有 ext 回归 | `worktree.test.ts`、`cli.test.ts`、`server.test.ts`、`ext-rpc.e2e.test.ts` | 同进程内批次 | 58 / 58 | `evidence/process-internal.log` |
-| 小计（进程内） | 7 文件 | — | **84 / 84** | `evidence/process-internal.log` |
-| CLI 真子进程 | `tests/e2e/team-form.e2e.test.ts` | `vp test run tests/e2e/team-form.e2e.test.ts` | 2 / 2 | `evidence/team-form-e2e.log` |
-| 既有 CLI e2e 回归 | register / idempotent-add / path-normalization / persistence-isolation / protect / remove / unprotect | `vp test run tests/e2e/*.e2e.test.ts`（HTTP 除外） | 7 / 7 | `evidence/cli-e2e-regression.log` |
+| 层                | 文件                                                                                                  | 命令                                                  | 通过 / 总数 | 证据                              |
+| ----------------- | ----------------------------------------------------------------------------------------------------- | ----------------------------------------------------- | ----------- | --------------------------------- |
+| service           | `packages/ext/src/service/team.test.ts`                                                               | `vp test run packages/ext/src/service/team.test.ts`   | 13 / 13     | `evidence/process-internal.log`   |
+| CLI 进程内        | `apps/server/src/ext/team-cli.test.ts`                                                                | `vp test run apps/server/src/ext/team-cli.test.ts`    | 5 / 5       | `evidence/process-internal.log`   |
+| RPC 进程内        | `apps/server/src/ext/team-server.test.ts`                                                             | `vp test run apps/server/src/ext/team-server.test.ts` | 8 / 8       | `evidence/process-internal.log`   |
+| 既有 ext 回归     | `worktree.test.ts`、`cli.test.ts`、`server.test.ts`、`ext-rpc.e2e.test.ts`                            | 同进程内批次                                          | 58 / 58     | `evidence/process-internal.log`   |
+| 小计（进程内）    | 7 文件                                                                                                | —                                                     | **84 / 84** | `evidence/process-internal.log`   |
+| CLI 真子进程      | `tests/e2e/team-form.e2e.test.ts`                                                                     | `vp test run tests/e2e/team-form.e2e.test.ts`         | 2 / 2       | `evidence/team-form-e2e.log`      |
+| 既有 CLI e2e 回归 | register / idempotent-add / path-normalization / persistence-isolation / protect / remove / unprotect | `vp test run tests/e2e/*.e2e.test.ts`（HTTP 除外）    | 7 / 7       | `evidence/cli-e2e-regression.log` |
 
 ## 验收点核对（对照 spec.md T1–T14）
 
@@ -39,6 +39,7 @@
 3. **超时扫描调度未接**：只提供 `timeout / missing_receipt` 升级入口与记录；定时探测由后继调度器挂接。
 4. **定向类型检查未跑通**：`effect-tsgo` 缺平台二进制 `@effect/tsgo-linux-x64`（`vp run check` 同基线受限）；未伪造绿，以 vitest 真环境运行作为实测证据。
 5. 本机并发测试锁被并行主树任务占用时，CLI e2e 复测需排队；本变更不并发启动 vitest 实例。
+
 ## 合并树复测与独立交叉验收（2026-12-21）
 
 - 合并验证树（worktree + bot + team）串行套锁复跑 23 文件 **135 passed / 0 failed**；team 相关：`team.test.ts` 13、`team-cli.test.ts` 5、`team-server.test.ts` 8、`team-form.e2e` 2、`team-rpc-http.e2e` 1 全绿。

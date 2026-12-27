@@ -60,24 +60,26 @@ it.effect("add then show --json returns the full record", () =>
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
-it.effect("add without a label falls back to the path basename and leaves owner/projectId null", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const worktreePath = yield* fs.realPath(
-      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
-    );
+it.effect(
+  "add without a label falls back to the path basename and leaves owner/projectId null",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+      const worktreePath = yield* fs.realPath(
+        yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
+      );
 
-    yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
-    yield* runExt(["worktree", "show", worktreePath, "--json", "--base-dir", baseDir]);
+      yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
+      yield* runExt(["worktree", "show", worktreePath, "--json", "--base-dir", baseDir]);
 
-    const lines = yield* TestConsole.logLines;
-    const record = JSON.parse(lines.at(-1)) as WorktreeRecord;
-    assert.equal(record.path, worktreePath);
-    assert.equal(record.label, NodePath.basename(worktreePath));
-    assert.equal(record.owner, null);
-    assert.equal(record.projectId, null);
-  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+      const lines = yield* TestConsole.logLines;
+      const record = JSON.parse(lines.at(-1)) as WorktreeRecord;
+      assert.equal(record.path, worktreePath);
+      assert.equal(record.label, NodePath.basename(worktreePath));
+      assert.equal(record.owner, null);
+      assert.equal(record.projectId, null);
+    }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
 it.effect("list on a fresh base dir reports no worktrees tracked", () =>
@@ -98,9 +100,7 @@ it.effect("show on an unregistered path exits non-zero with worktree not found",
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
     const missing = `${baseDir}/does-not-exist`;
 
-    const exit = yield* Effect.exit(
-      runExt(["worktree", "show", missing, "--base-dir", baseDir]),
-    );
+    const exit = yield* Effect.exit(runExt(["worktree", "show", missing, "--base-dir", baseDir]));
     assert.equal(exit._tag, "Success");
     assert.equal(process.exitCode, 1);
 
@@ -338,15 +338,7 @@ it.effect("set --project passes projectId through and non-json set prints id and
     );
 
     yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir, "--label", "Demo"]);
-    yield* runExt([
-      "worktree",
-      "set",
-      worktreePath,
-      "--base-dir",
-      baseDir,
-      "--project",
-      "proj_x",
-    ]);
+    yield* runExt(["worktree", "set", worktreePath, "--base-dir", baseDir, "--project", "proj_x"]);
 
     let lines = yield* TestConsole.logLines;
     const setText = lines.at(-1) ?? "";
@@ -409,7 +401,14 @@ it.effect("protect --json prints the protected record and text prints protected=
 
     yield* runExt(["worktree", "add", worktreePath, "--base-dir", baseDir]);
 
-    const json = yield* runExt(["worktree", "protect", worktreePath, "--base-dir", baseDir, "--json"]);
+    const json = yield* runExt([
+      "worktree",
+      "protect",
+      worktreePath,
+      "--base-dir",
+      baseDir,
+      "--json",
+    ]);
     const jsonLines = yield* TestConsole.logLines;
     const record = JSON.parse(jsonLines.at(-1)) as WorktreeRecord;
     assert.equal(record.protected, true);
@@ -425,12 +424,8 @@ it.effect("rm --json prints removed:true and text prints removed", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const jsonDir = yield* fs.realPath(
-      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
-    );
-    const textDir = yield* fs.realPath(
-      yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }),
-    );
+    const jsonDir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }));
+    const textDir = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-wt-" }));
 
     yield* runExt(["worktree", "add", jsonDir, "--base-dir", baseDir]);
     yield* runExt(["worktree", "add", textDir, "--base-dir", baseDir]);
@@ -445,26 +440,28 @@ it.effect("rm --json prints removed:true and text prints removed", () =>
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
-it.effect("protect/unprotect/rm on an unregistered path exits non-zero with worktree not found", () =>
-  Effect.gen(function* () {
-    const fs = yield* FileSystem.FileSystem;
-    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
-    const missing = `${baseDir}/does-not-exist`;
+it.effect(
+  "protect/unprotect/rm on an unregistered path exits non-zero with worktree not found",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-ext-cli-" });
+      const missing = `${baseDir}/does-not-exist`;
 
-    yield* runExt(["worktree", "protect", missing, "--base-dir", baseDir]);
-    assert.equal(process.exitCode, 1);
-    let errors = yield* TestConsole.errorLines;
-    assert.include(errors.join("\n"), "worktree not found");
+      yield* runExt(["worktree", "protect", missing, "--base-dir", baseDir]);
+      assert.equal(process.exitCode, 1);
+      let errors = yield* TestConsole.errorLines;
+      assert.include(errors.join("\n"), "worktree not found");
 
-    yield* runExt(["worktree", "unprotect", missing, "--base-dir", baseDir]);
-    assert.equal(process.exitCode, 1);
-    errors = yield* TestConsole.errorLines;
-    assert.include(errors.join("\n"), "worktree not found");
+      yield* runExt(["worktree", "unprotect", missing, "--base-dir", baseDir]);
+      assert.equal(process.exitCode, 1);
+      errors = yield* TestConsole.errorLines;
+      assert.include(errors.join("\n"), "worktree not found");
 
-    yield* runExt(["worktree", "rm", missing, "--base-dir", baseDir]);
-    assert.equal(process.exitCode, 1);
-    errors = yield* TestConsole.errorLines;
-    assert.include(errors.join("\n"), "worktree not found");
-    process.exitCode = 0;
-  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+      yield* runExt(["worktree", "rm", missing, "--base-dir", baseDir]);
+      assert.equal(process.exitCode, 1);
+      errors = yield* TestConsole.errorLines;
+      assert.include(errors.join("\n"), "worktree not found");
+      process.exitCode = 0;
+    }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );

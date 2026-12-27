@@ -187,7 +187,10 @@ function splitFrontmatter(raw: string): Frontmatter {
     if (match === null) continue;
     fields.set(match[1] ?? "", (match[2] ?? "").trim());
   }
-  const body = lines.slice(close + 1).join("\n").trim();
+  const body = lines
+    .slice(close + 1)
+    .join("\n")
+    .trim();
   return { fields, body };
 }
 
@@ -206,7 +209,8 @@ function parseTools(value: string): ReadonlyArray<string> {
 
 function requireString(fields: ReadonlyMap<string, string>, key: string): string {
   const value = parseScalar(fields.get(key) ?? "");
-  if (value.length === 0) throw new RoleParseError(`role field "${key}" must be a non-empty string`);
+  if (value.length === 0)
+    throw new RoleParseError(`role field "${key}" must be a non-empty string`);
   return value;
 }
 
@@ -251,7 +255,8 @@ export function parseRoleMarkdown(sourcePath: string, raw: string): RoleDefiniti
   const toolsValue = fields.get("tools");
   if (toolsValue === undefined) throw new RoleParseError('role field "tools" is required');
   const tools = parseTools(toolsValue);
-  if (tools.length === 0) throw new RoleParseError('role field "tools" must list at least one tool');
+  if (tools.length === 0)
+    throw new RoleParseError('role field "tools" must list at least one tool');
 
   const runtimeModeRaw = fields.get("runtimeMode");
   const runtimeModeScalar = runtimeModeRaw === undefined ? "" : parseScalar(runtimeModeRaw);
@@ -285,9 +290,11 @@ export function parseRoleMarkdown(sourcePath: string, raw: string): RoleDefiniti
   let model: RoleModelSpec | null = null;
   const modelOptionsRaw = fields.get("modelOptions");
   if (hasInstance && hasModel) {
-    const options =
-      modelOptionsRaw === undefined ? undefined : parseModelOptions(modelOptionsRaw);
-    model = options === undefined ? { instanceId, model: modelName } : { instanceId, model: modelName, options };
+    const options = modelOptionsRaw === undefined ? undefined : parseModelOptions(modelOptionsRaw);
+    model =
+      options === undefined
+        ? { instanceId, model: modelName }
+        : { instanceId, model: modelName, options };
   } else if (modelOptionsRaw !== undefined) {
     throw new RoleParseError('role field "modelOptions" requires "modelInstance" and "model"');
   }

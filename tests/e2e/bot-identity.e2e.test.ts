@@ -6,12 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  extDb,
-  makeBaseDir,
-  removeBaseDir,
-  runExtBot,
-} from "../helpers/extCliHelper.ts";
+import { extDb, makeBaseDir, removeBaseDir, runExtBot } from "../helpers/extCliHelper.ts";
 
 describe("ext bot identity and mailbox (real subprocess)", () => {
   it("create persists the bot, home directory and memory file; list/show read it back", () => {
@@ -87,10 +82,7 @@ describe("ext bot identity and mailbox (real subprocess)", () => {
       expect(wake.stderr).toContain("requires the running server");
 
       const reply = JSON.parse(
-        runExtBot(
-          ["msg", "reply", created.id, dispatched.id, "done", "--json"],
-          baseDir,
-        ).stdout,
+        runExtBot(["msg", "reply", created.id, dispatched.id, "done", "--json"], baseDir).stdout,
       ) as { original: { status: string; receiptAt: string | null } };
       expect(reply.original.status).toBe("replied");
       expect(reply.original.receiptAt).not.toBeNull();

@@ -60,7 +60,10 @@ it.effect("roles 本地解析：--json 返回项目角色定义", () =>
     yield* runExt(["team", "roles", "--project-dir", projectDir, "--json", "--base-dir", baseDir]);
     const lines = yield* TestConsole.logLines;
     const result = JSON.parse(lines.at(-1) as string) as { roles: ReadonlyArray<{ name: string }> };
-    assert.deepEqual(result.roles.map((role) => role.name), ["planner", "reviewer"]);
+    assert.deepEqual(
+      result.roles.map((role) => role.name),
+      ["planner", "reviewer"],
+    );
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
 
@@ -126,14 +129,13 @@ it.effect("envelope 解析：ok:true 返回 result；ok:false 透传服务器错
       const okResult = yield* callExtRpcEnvelope(httpClient, origin, "tok", "team.flow.list", {});
       assert.deepEqual(okResult, { teamId: "team_1", status: "active" });
 
-      const failure = yield* callExtRpcEnvelope(
-        httpClient,
-        origin,
-        "tok",
-        "fail",
-        {},
-      ).pipe(Effect.catch((error) => Effect.succeed(error)));
-      assert.equal(failure instanceof Error ? failure.message : String(failure), "team flow not found");
+      const failure = yield* callExtRpcEnvelope(httpClient, origin, "tok", "fail", {}).pipe(
+        Effect.catch((error) => Effect.succeed(error)),
+      );
+      assert.equal(
+        failure instanceof Error ? failure.message : String(failure),
+        "team flow not found",
+      );
 
       assert.equal(requests[0]?.method, "team.flow.list");
       assert.equal(requests[1]?.method, "fail");
@@ -178,19 +180,40 @@ it.effect("连接器注入：list/show/form 把方法与参数经 RPC 发出", (
       return {
         call: Effect.fn("test.fakeCall")(function* (method, params) {
           calls.push({ method, params });
-          if (method === "team.flow.get") return { teamId: "team_1", status: "waiting_approval", title: "Demo", flow: "feature-dev", runId: "run-1" };
-          if (method === "team.flow.form") return { teamId: "team_2", status: "active", title: "Ship it", flow: "feature-dev", runId: "run-2" };
-          return { teams: [{ teamId: "team_1", runId: "run-1", status: "waiting_approval", title: "Demo", flow: "feature-dev" }] };
+          if (method === "team.flow.get")
+            return {
+              teamId: "team_1",
+              status: "waiting_approval",
+              title: "Demo",
+              flow: "feature-dev",
+              runId: "run-1",
+            };
+          if (method === "team.flow.form")
+            return {
+              teamId: "team_2",
+              status: "active",
+              title: "Ship it",
+              flow: "feature-dev",
+              runId: "run-2",
+            };
+          return {
+            teams: [
+              {
+                teamId: "team_1",
+                runId: "run-1",
+                status: "waiting_approval",
+                title: "Demo",
+                flow: "feature-dev",
+              },
+            ],
+          };
         }),
       };
     });
 
     const layers = Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer));
     const runWithConnector = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      effect.pipe(
-        Effect.provide(layers),
-        Effect.provideService(ExtRpcConnector, fakeConnect),
-      );
+      effect.pipe(Effect.provide(layers), Effect.provideService(ExtRpcConnector, fakeConnect));
 
     yield* runWithConnector(runExt(["team", "list", "--base-dir", baseDir, "--json"]));
     yield* runWithConnector(runExt(["team", "show", "team_1", "--base-dir", baseDir, "--json"]));
@@ -228,7 +251,11 @@ it.effect("连接器注入：list/show/form 把方法与参数经 RPC 发出", (
     };
     assert.equal(formParams.projectDir, "/tmp/proj");
     assert.equal(formParams.task, "Ship it");
-    assert.deepEqual(formParams.roles, { planner: "planner", builder: "builder", reviewer: "reviewer" });
+    assert.deepEqual(formParams.roles, {
+      planner: "planner",
+      builder: "builder",
+      reviewer: "reviewer",
+    });
     assert.equal(formParams.idempotencyKey, "k-1");
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );

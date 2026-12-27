@@ -87,9 +87,7 @@ describe("bot-service", () => {
 
   it("updateBot on a missing bot throws BotNotFoundError", () => {
     const stateDir = makeStateDir();
-    expect(() => updateBotById(stateDir, "bot_missing", { name: "X" })).toThrow(
-      BotNotFoundError,
-    );
+    expect(() => updateBotById(stateDir, "bot_missing", { name: "X" })).toThrow(BotNotFoundError);
   });
 
   it("removeBot drops the record, its messages, approvals and the home directory", () => {
@@ -147,14 +145,7 @@ describe("bot-service", () => {
     expect(message.wakeupState).toEqual("queued");
     expect(message.threadId).toEqual("thread_1");
 
-    const outbox = NodePath.join(
-      stateDir,
-      "ext",
-      "bots",
-      bot.id,
-      "outbox",
-      `${message.id}.json`,
-    );
+    const outbox = NodePath.join(stateDir, "ext", "bots", bot.id, "outbox", `${message.id}.json`);
     expect(NodeFS.existsSync(outbox)).toBe(true);
     const command = JSON.parse(NodeFS.readFileSync(outbox, "utf8")) as {
       wakeupState: string;
@@ -175,14 +166,7 @@ describe("bot-service", () => {
     const waking = markWaking(stateDir, bot.id, message.id);
 
     expect(waking.wakeupState).toEqual("waking");
-    const outbox = NodePath.join(
-      stateDir,
-      "ext",
-      "bots",
-      bot.id,
-      "outbox",
-      `${message.id}.json`,
-    );
+    const outbox = NodePath.join(stateDir, "ext", "bots", bot.id, "outbox", `${message.id}.json`);
     const command = JSON.parse(NodeFS.readFileSync(outbox, "utf8")) as { wakeupState: string };
     expect(command.wakeupState).toEqual("waking");
   });
@@ -213,9 +197,23 @@ describe("bot-service", () => {
     const message = dispatchToBot(stateDir, bot.id, { text: "fix the test", threadId: "thread_9" });
     const dispatched: Array<{ threadId: string; text: string; messageId: string }> = [];
     const bridge = {
-      wake: async (input: { botId: string; messageId: string; text: string; threadId: string | null }) => {
-        dispatched.push({ threadId: input.threadId ?? "", text: input.text, messageId: input.messageId });
-        return { threadId: input.threadId ?? "", commandId: "cmd_1", messageId: "msg_1", sequence: 3 };
+      wake: async (input: {
+        botId: string;
+        messageId: string;
+        text: string;
+        threadId: string | null;
+      }) => {
+        dispatched.push({
+          threadId: input.threadId ?? "",
+          text: input.text,
+          messageId: input.messageId,
+        });
+        return {
+          threadId: input.threadId ?? "",
+          commandId: "cmd_1",
+          messageId: "msg_1",
+          sequence: 3,
+        };
       },
       subscribeRunReceipts: async () => () => {},
     };
@@ -233,7 +231,12 @@ describe("bot-service", () => {
     const bot = createBot(stateDir, { name: "Worker" });
     const original = dispatchToBot(stateDir, bot.id, { text: "answer" });
 
-    const { reply, original: answered } = recordBridgeReply(stateDir, bot.id, original.id, "bridge output");
+    const { reply, original: answered } = recordBridgeReply(
+      stateDir,
+      bot.id,
+      original.id,
+      "bridge output",
+    );
 
     expect(reply.direction).toEqual("outbound");
     expect(answered.status).toEqual("replied");
@@ -249,7 +252,9 @@ describe("bot-service", () => {
     const second = recordBridgeReply(stateDir, bot.id, original.id, "bridge output again");
 
     expect(second.reply.id).toEqual(first.reply.id);
-    expect(listBotMessageRecords(stateDir, bot.id).filter((m) => m.direction === "outbound")).toHaveLength(1);
+    expect(
+      listBotMessageRecords(stateDir, bot.id).filter((m) => m.direction === "outbound"),
+    ).toHaveLength(1);
   });
 
   it("recordBridgeReply rejects a replied/archived message that has no prior reply", () => {
@@ -293,15 +298,15 @@ describe("bot-service", () => {
     const original = dispatchToBot(stateDir, bot.id, { text: "inbound" });
     const outbound = replyToBot(stateDir, bot.id, { replyToId: original.id, text: "reply" }).reply;
 
-    expect(() =>
-      replyToBot(stateDir, bot.id, { replyToId: "msg_missing", text: "x" }),
-    ).toThrow(BotMessageNotFoundError);
-    expect(() =>
-      replyToBot(stateDir, other.id, { replyToId: original.id, text: "x" }),
-    ).toThrow(BotMessageNotFoundError);
-    expect(() =>
-      replyToBot(stateDir, bot.id, { replyToId: outbound.id, text: "x" }),
-    ).toThrow(BotValidationError);
+    expect(() => replyToBot(stateDir, bot.id, { replyToId: "msg_missing", text: "x" })).toThrow(
+      BotMessageNotFoundError,
+    );
+    expect(() => replyToBot(stateDir, other.id, { replyToId: original.id, text: "x" })).toThrow(
+      BotMessageNotFoundError,
+    );
+    expect(() => replyToBot(stateDir, bot.id, { replyToId: outbound.id, text: "x" })).toThrow(
+      BotValidationError,
+    );
   });
 
   it("archiveMessage moves a message to archived", () => {
@@ -337,12 +342,12 @@ describe("bot-service", () => {
     const stateDir = makeStateDir();
     const bot = createBot(stateDir, { name: "Gate" });
 
-    expect(() =>
-      submitApproval(stateDir, { opType: "merge", target: "  " }),
-    ).toThrow(BotValidationError);
-    expect(() =>
-      submitApproval(stateDir, { opType: "push", target: "main" }),
-    ).toThrow(BotValidationError);
+    expect(() => submitApproval(stateDir, { opType: "merge", target: "  " })).toThrow(
+      BotValidationError,
+    );
+    expect(() => submitApproval(stateDir, { opType: "push", target: "main" })).toThrow(
+      BotValidationError,
+    );
     expect(() =>
       submitApproval(stateDir, { botId: "bot_missing", opType: "merge", target: "main" }),
     ).toThrow(BotNotFoundError);
@@ -360,9 +365,7 @@ describe("bot-service", () => {
     expect(withdrawApproval(stateDir, withdrawn.id).status).toEqual("withdrawn");
 
     for (const decided of [approved, rejected, withdrawn]) {
-      expect(() => approveApproval(stateDir, decided.id)).toThrow(
-        ApprovalInvalidStateError,
-      );
+      expect(() => approveApproval(stateDir, decided.id)).toThrow(ApprovalInvalidStateError);
     }
     expect(() => getApprovalById(stateDir, "apr_missing")).toThrow(ApprovalNotFoundError);
   });

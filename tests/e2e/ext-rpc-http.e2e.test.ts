@@ -73,7 +73,7 @@ describe("ext RPC over a real served subprocess", () => {
       expect(okBody.ok).toBe(true);
       expect(Array.isArray(okBody.result.worktrees)).toBe(true);
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       NodeFS.rmSync(wtDir, { recursive: true, force: true });
       removeBundle();

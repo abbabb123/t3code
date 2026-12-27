@@ -3,10 +3,7 @@
  * 核心只在 binCli.ts 注册一个懒加载入口；业务逻辑与存储都在 packages/ext。
  * CLI 不直接触碰 store：stateDir 由 core-config.deriveServerPaths 推导，业务规则走 worktree-service。
  */
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
 import * as Context from "effect/Context";
@@ -136,9 +133,7 @@ const t3HomeConfig = Config.String("T3CODE_HOME").pipe(
   Config.map(Option.getOrUndefined),
 );
 
-function resolveStateDir(
-  baseDir: Option.Option<string>,
-): Effect.Effect<string> {
+function resolveStateDir(baseDir: Option.Option<string>): Effect.Effect<string> {
   return Effect.gen(function* () {
     const envHome = yield* t3HomeConfig;
     const configured = Option.getOrUndefined(baseDir) ?? envHome;
@@ -151,10 +146,7 @@ function resolveStateDir(
 }
 
 function printOutput(build: () => string): Effect.Effect<void> {
-  return Effect.flatMap(
-    Effect.sync(build),
-    (text) => Console.log(text),
-  );
+  return Effect.flatMap(Effect.sync(build), (text) => Console.log(text));
 }
 
 function failWith(message: string): Effect.Effect<void> {
@@ -202,10 +194,9 @@ export class ExtRpcUnreachableError extends Schema.TaggedError<ExtRpcUnreachable
   }
 }
 
-export class ExtRpcCallError extends Schema.TaggedError<ExtRpcCallError>()(
-  "ExtRpcCallError",
-  { detail: Schema.String },
-) {
+export class ExtRpcCallError extends Schema.TaggedError<ExtRpcCallError>()("ExtRpcCallError", {
+  detail: Schema.String,
+}) {
   override get message(): string {
     return this.detail;
   }
@@ -232,9 +223,9 @@ export function callExtRpcEnvelope(
     ),
   );
   return Effect.gen(function* () {
-    const response = yield* httpClient.execute(request).pipe(
-      Effect.mapError((cause) => new ExtRpcUnreachableError({ origin, cause })),
-    );
+    const response = yield* httpClient
+      .execute(request)
+      .pipe(Effect.mapError((cause) => new ExtRpcUnreachableError({ origin, cause })));
     const body = (yield* response.json) as {
       ok?: boolean;
       result?: unknown;
@@ -265,10 +256,9 @@ const connectExtRpc = Effect.fn("cli.ext.connectExtRpc")(function* (origin: stri
   return client;
 });
 
-export const ExtRpcConnector = Context.Reference<typeof connectExtRpc>(
-  "t3/ext/ExtRpcConnector",
-  { defaultValue: () => connectExtRpc },
-);
+export const ExtRpcConnector = Context.Reference<typeof connectExtRpc>("t3/ext/ExtRpcConnector", {
+  defaultValue: () => connectExtRpc,
+});
 
 interface ExtRpcFlags {
   readonly baseDir: Option.Option<string>;
@@ -346,9 +336,7 @@ const teamRolesCommand = Command.make("roles", {
       const dir = Option.getOrUndefined(projectDir) ?? "";
       const result = listRoles(dir);
       yield* printOutput(() =>
-        json
-          ? JSON.stringify(result, null, 2)
-          : result.roles.map((role) => role.name).join("\n"),
+        json ? JSON.stringify(result, null, 2) : result.roles.map((role) => role.name).join("\n"),
       );
     }),
   ),
@@ -462,7 +450,6 @@ const teamCommand = Command.make("team").pipe(
   ]),
 );
 
-
 const worktreeListCommand = Command.make("list", {
   baseDir: baseDirFlag,
   json: jsonFlag,
@@ -550,12 +537,8 @@ const worktreeSetCommand = Command.make("set", {
         ...(Option.isSome(project)
           ? { projectId: project.value === "" ? null : project.value }
           : {}),
-        ...(Option.isSome(parent)
-          ? { parentId: parent.value === "" ? null : parent.value }
-          : {}),
-        ...(Option.isSome(owner)
-          ? { owner: owner.value === "" ? null : owner.value }
-          : {}),
+        ...(Option.isSome(parent) ? { parentId: parent.value === "" ? null : parent.value } : {}),
+        ...(Option.isSome(owner) ? { owner: owner.value === "" ? null : owner.value } : {}),
       };
       let record: WorktreeRecord | null = null;
       try {
@@ -619,9 +602,7 @@ const worktreeRemoveCommand = Command.make("rm", {
         if (error instanceof WorktreeNotFoundError) return yield* failWith("worktree not found");
         return yield* Effect.fail(error);
       }
-      yield* printOutput(() =>
-        json ? JSON.stringify({ removed: true }) : "removed",
-      );
+      yield* printOutput(() => (json ? JSON.stringify({ removed: true }) : "removed"));
     }),
   ),
 );
@@ -837,7 +818,9 @@ const msgListCommand = Command.make("list", {
         if (json) return JSON.stringify({ messages }, null, 2);
         if (messages.length === 0) return "no messages";
         return messages
-          .map((message) => `${message.id}  ${message.direction}  ${message.status}  ${message.text}`)
+          .map(
+            (message) => `${message.id}  ${message.direction}  ${message.status}  ${message.text}`,
+          )
           .join("\n");
       });
     }),
@@ -912,7 +895,9 @@ const msgReplyCommand = Command.make("reply", {
         return yield* failBotError(error);
       }
       yield* printOutput(() =>
-        json ? JSON.stringify(result, null, 2) : `${result.reply.id} replied to ${result.original.id}`,
+        json
+          ? JSON.stringify(result, null, 2)
+          : `${result.reply.id} replied to ${result.original.id}`,
       );
     }),
   ),
@@ -988,7 +973,9 @@ const approvalSubmitCommand = Command.make("submit", {
   payload: payloadFlag,
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("Queue a write-operation approval request (not effective until approved)."),
+  Command.withDescription(
+    "Queue a write-operation approval request (not effective until approved).",
+  ),
   Command.withHandler(({ opType, target, baseDir, bot, payload, json }) =>
     Effect.gen(function* () {
       const stateDir = yield* resolveStateDir(baseDir);
@@ -1083,6 +1070,8 @@ const botCommand = Command.make("bot").pipe(
 );
 
 export const extCommand = Command.make("ext").pipe(
-  Command.withDescription("Manage extension-layer state (worktree entity, bots, approval gate, team flows)."),
+  Command.withDescription(
+    "Manage extension-layer state (worktree entity, bots, approval gate, team flows).",
+  ),
   Command.withSubcommands([worktreeCommand, botCommand, teamCommand]),
 );

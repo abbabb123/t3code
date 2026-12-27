@@ -98,9 +98,10 @@ function BotComposer({
  * 唤醒前置判定（与服务端 requireWakeableMessage 对齐）：纯函数，可单测。
  * 入站 + pending + queued 且消息 ID / threadId 齐备才放行；否则给出同屏提示。
  */
-export function evaluateWakeMessage(
-  message: ExtBotMessageRecord,
-): { readonly ok: boolean; readonly reason: string } {
+export function evaluateWakeMessage(message: ExtBotMessageRecord): {
+  readonly ok: boolean;
+  readonly reason: string;
+} {
   if (message.id.trim().length === 0) {
     return { ok: false, reason: "缺少消息 ID，无法唤醒" };
   }
@@ -136,12 +137,7 @@ function MessageRow({
   const wake = async () => {
     if (wakeDisabled) return;
     try {
-      await action.run(
-        message.id,
-        "bot.message.wake",
-        { botId, messageId: message.id },
-        onChanged,
-      );
+      await action.run(message.id, "bot.message.wake", { botId, messageId: message.id }, onChanged);
     } catch {
       // 失败保留原条目与状态；错误条由 action.error 在条目内呈现。
     }
@@ -171,8 +167,16 @@ function MessageRow({
   );
 }
 
-function BotMailbox({ transport, botId }: { readonly transport: ExtTransport; readonly botId: string }) {
-  const messages = useExtList<ExtBotMessageRecord>(transport, "bot.message.list", { botId }, [botId]);
+function BotMailbox({
+  transport,
+  botId,
+}: {
+  readonly transport: ExtTransport;
+  readonly botId: string;
+}) {
+  const messages = useExtList<ExtBotMessageRecord>(transport, "bot.message.list", { botId }, [
+    botId,
+  ]);
 
   if (messages.isLoading && messages.items.length === 0) {
     return <Skeleton className="h-9 w-full rounded-(--control-radius)" />;
@@ -320,7 +324,11 @@ export function BotSection({ transport }: { readonly transport: ExtTransport }) 
               </Button>
             </SectionRow>
             {composerFor === bot.id ? (
-              <BotComposer transport={transport} botId={bot.id} onClose={() => setComposerFor(null)} />
+              <BotComposer
+                transport={transport}
+                botId={bot.id}
+                onClose={() => setComposerFor(null)}
+              />
             ) : null}
             {mailboxFor === bot.id ? <BotMailbox transport={transport} botId={bot.id} /> : null}
           </div>

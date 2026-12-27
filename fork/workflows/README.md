@@ -2,8 +2,8 @@
 
 ## 文件
 
-| 文件 | 流程 |
-|---|---|
+| 文件                  | 流程                                                                                                                                        |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
 | `team-feature-dev.ts` | `team-feature-dev`（version 1）：plan → implement（`team-write` 池，limit 1）→ review → blocking > 0 时 fix（同一池）→ 人工闸门 `team-gate` |
 
 ## 部署
@@ -22,9 +22,34 @@
   "projectDir": "/abs/path",
   "task": "要完成的任务",
   "roles": {
-    "planner":  { "name": "...", "prompt": "...", "tools": ["read", "grep"], "runtimeMode": "auto", "interactionMode": "default", "model": null },
-    "builder":  { "name": "...", "prompt": "...", "tools": ["read", "edit", "grep"], "runtimeMode": "auto-accept-edits", "interactionMode": "default", "model": null },
-    "reviewer":  { "name": "...", "prompt": "...", "tools": ["read", "grep"], "runtimeMode": "approval-required", "interactionMode": "plan", "model": { "instanceId": "...", "model": "...", "options": [{ "id": "reasoningEffort", "value": "high" }] } }
+    "planner": {
+      "name": "...",
+      "prompt": "...",
+      "tools": ["read", "grep"],
+      "runtimeMode": "auto",
+      "interactionMode": "default",
+      "model": null
+    },
+    "builder": {
+      "name": "...",
+      "prompt": "...",
+      "tools": ["read", "edit", "grep"],
+      "runtimeMode": "auto-accept-edits",
+      "interactionMode": "default",
+      "model": null
+    },
+    "reviewer": {
+      "name": "...",
+      "prompt": "...",
+      "tools": ["read", "grep"],
+      "runtimeMode": "approval-required",
+      "interactionMode": "plan",
+      "model": {
+        "instanceId": "...",
+        "model": "...",
+        "options": [{ "id": "reasoningEffort", "value": "high" }]
+      }
+    }
   }
 }
 ```

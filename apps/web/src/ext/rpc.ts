@@ -5,10 +5,7 @@
  * 不新增后端接口，方法名必须与 `apps/server/src/ext/server.ts` 方法表一致。
  */
 
-export type ExtTransport = (
-  method: string,
-  params: Record<string, unknown>,
-) => Promise<unknown>;
+export type ExtTransport = (method: string, params: Record<string, unknown>) => Promise<unknown>;
 
 export class ExtRpcError extends Error {
   readonly code: string;
@@ -74,10 +71,7 @@ export function defaultTransport(options: DefaultTransportOptions = {}): ExtTran
         body: JSON.stringify({ method, params }),
       });
     } catch (cause) {
-      throw new ExtRpcError(
-        "network",
-        cause instanceof Error ? cause.message : "网络请求失败",
-      );
+      throw new ExtRpcError("network", cause instanceof Error ? cause.message : "网络请求失败");
     }
 
     let payload: unknown = null;

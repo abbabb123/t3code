@@ -114,7 +114,9 @@ function toRecord(row: WorktreeRow): WorktreeRecord {
 
 export function listWorktrees(store: ExtStore): ReadonlyArray<WorktreeRecord> {
   const rows = store.db
-    .prepare("SELECT id, path, label, project_id, parent_id, owner, protected, created_at FROM ext_worktree ORDER BY created_at, path")
+    .prepare(
+      "SELECT id, path, label, project_id, parent_id, owner, protected, created_at FROM ext_worktree ORDER BY created_at, path",
+    )
     .all() as unknown as WorktreeRow[];
   return rows.map(toRecord);
 }
@@ -122,20 +124,16 @@ export function listWorktrees(store: ExtStore): ReadonlyArray<WorktreeRecord> {
 /**
  * 按已规范化的路径等值匹配；调用方负责把输入路径展开、resolve、realpath 并 normalize。
  */
-export function getWorktree(
-  store: ExtStore,
-  worktreePath: string,
-): WorktreeRecord | null {
+export function getWorktree(store: ExtStore, worktreePath: string): WorktreeRecord | null {
   const row = store.db
-    .prepare("SELECT id, path, label, project_id, parent_id, owner, protected, created_at FROM ext_worktree WHERE path = ?")
+    .prepare(
+      "SELECT id, path, label, project_id, parent_id, owner, protected, created_at FROM ext_worktree WHERE path = ?",
+    )
     .get(worktreePath) as unknown as WorktreeRow | undefined;
   return row === undefined ? null : toRecord(row);
 }
 
-export function insertWorktreeRecord(
-  store: ExtStore,
-  record: WorktreeRecord,
-): WorktreeRecord {
+export function insertWorktreeRecord(store: ExtStore, record: WorktreeRecord): WorktreeRecord {
   store.db
     .prepare(
       "INSERT INTO ext_worktree (id, path, label, project_id, parent_id, owner, protected, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -189,9 +187,7 @@ export function updateWorktree(
   }
   if (sets.length === 0) return getWorktree(store, worktreePath);
   params.push(worktreePath);
-  store.db
-    .prepare(`UPDATE ext_worktree SET ${sets.join(", ")} WHERE path = ?`)
-    .run(...params);
+  store.db.prepare(`UPDATE ext_worktree SET ${sets.join(", ")} WHERE path = ?`).run(...params);
   return getWorktree(store, worktreePath);
 }
 
@@ -226,13 +222,8 @@ export function updateWorktreeProtection(
 /**
  * 删除记录；返回是否命中记录。
  */
-export function deleteWorktreeRecord(
-  store: ExtStore,
-  worktreePath: string,
-): boolean {
-  const result = store.db
-    .prepare("DELETE FROM ext_worktree WHERE path = ?")
-    .run(worktreePath);
+export function deleteWorktreeRecord(store: ExtStore, worktreePath: string): boolean {
+  const result = store.db.prepare("DELETE FROM ext_worktree WHERE path = ?").run(worktreePath);
   const hit = Number(result.changes) > 0;
   writeProtectionManifest(store);
   return hit;

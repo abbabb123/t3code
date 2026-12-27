@@ -30,14 +30,14 @@ updated: 2026-12-21
 
 ### B owner 固定标题与重叠检查记录
 
-| owner | Decides | Holds or writes | Used by | Does not own |
-|---|---|---|---|---|
-| `bot` | 实体字段、opType 白名单、id 格式、工具归一 | 无 | `bot-service` · `bot-store` | IO、业务校验、状态机 |
-| `bot-service` | 身份校验、信箱 / 审批状态流转、记忆与 outbox 文件语义、not-found、typed error、连接生命周期 | 无长连接（每操作 open/close） | `ext-cli` · `ext-host` | SQL schema、HTTP、CLI 输出、真实写操作执行 |
-| `bot-store` | 表行低层 CRUD、家目录路径推导 | `ext.sqlite` bot 三表 | `bot-service` | 校验、状态机、not-found 文案、幂等 |
-| `ext-cli` | flag 解析、文本 / JSON 输出 | 无 | owner · 脚本 | 业务规则、SQL、stateDir 推导 |
-| `ext-host` | `/ext/rpc` 信封 / params 校验、认证与 scope 调用、method 分发、错误码映射 | 无 | 客户端 | 域规则、持久化、stateDir 推导 |
-| `ext-store` | 共享库连接与 schema 追加 | `ext.sqlite` | `bot-store` · `worktree-service` | bot 业务语义、清单派生以外的文件格式 |
+| owner         | Decides                                                                                     | Holds or writes               | Used by                          | Does not own                               |
+| ------------- | ------------------------------------------------------------------------------------------- | ----------------------------- | -------------------------------- | ------------------------------------------ |
+| `bot`         | 实体字段、opType 白名单、id 格式、工具归一                                                  | 无                            | `bot-service` · `bot-store`      | IO、业务校验、状态机                       |
+| `bot-service` | 身份校验、信箱 / 审批状态流转、记忆与 outbox 文件语义、not-found、typed error、连接生命周期 | 无长连接（每操作 open/close） | `ext-cli` · `ext-host`           | SQL schema、HTTP、CLI 输出、真实写操作执行 |
+| `bot-store`   | 表行低层 CRUD、家目录路径推导                                                               | `ext.sqlite` bot 三表         | `bot-service`                    | 校验、状态机、not-found 文案、幂等         |
+| `ext-cli`     | flag 解析、文本 / JSON 输出                                                                 | 无                            | owner · 脚本                     | 业务规则、SQL、stateDir 推导               |
+| `ext-host`    | `/ext/rpc` 信封 / params 校验、认证与 scope 调用、method 分发、错误码映射                   | 无                            | 客户端                           | 域规则、持久化、stateDir 推导              |
+| `ext-store`   | 共享库连接与 schema 追加                                                                    | `ext.sqlite`                  | `bot-store` · `worktree-service` | bot 业务语义、清单派生以外的文件格式       |
 
 **重叠检查**：业务规则仅 `bot-service` 决定；store 只留持久化；stateDir 仅 `core-config` 推导；认证 / scope 语义归核心 auth，`ext-host` 只调用映射；CLI 输出归 `ext-cli`；HTTP 层组合归核心路由。逐列核对无重叠。
 

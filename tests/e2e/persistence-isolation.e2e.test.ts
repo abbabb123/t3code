@@ -10,7 +10,9 @@ import { extDb, makeBaseDir, removeBaseDir, runExtWorktree } from "../helpers/ex
 describe("ext state isolation (real subprocess)", () => {
   it("worktree records persist to ext.sqlite and do not create the core statev2.sqlite", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       expect(runExtWorktree(["add", wtDir], baseDir).exit).toBe(0);
 

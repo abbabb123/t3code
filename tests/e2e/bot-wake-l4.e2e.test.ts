@@ -70,7 +70,16 @@ describe("bot wake end-to-end over a real served subprocess", () => {
     git(["init", "--quiet", "--initial-branch=main"]);
     NodeFS.writeFileSync(NodePath.join(projectDir, "README.md"), "wake fixture\n", "utf8");
     git(["add", "--all"]);
-    git(["-c", "user.name=E2E", "-c", "user.email=e2e@example.invalid", "commit", "--quiet", "-m", "init"]);
+    git([
+      "-c",
+      "user.name=E2E",
+      "-c",
+      "user.email=e2e@example.invalid",
+      "commit",
+      "--quiet",
+      "-m",
+      "init",
+    ]);
     // 打包入口下 devReplay 自动种子路径会失效，直接写入等价的机器配置启用 Replay provider。
     const replayAgent = NodePath.resolve(SERVER_CWD, "scripts", "dev-replay-agent.ts");
     NodeFS.mkdirSync(NodePath.join(baseDir, "userdata"), { recursive: true });
@@ -167,9 +176,11 @@ describe("bot wake end-to-end over a real served subprocess", () => {
           method: "bot.message.list",
           params: { botId: bot.id },
         });
-        const messages = (((await listed.json()) as RpcSuccess).result as {
-          messages: Array<BotMessage>;
-        }).messages;
+        const messages = (
+          ((await listed.json()) as RpcSuccess).result as {
+            messages: Array<BotMessage>;
+          }
+        ).messages;
         const original = messages.find((candidate) => candidate.id === message.id);
         if (original?.status !== "replied") return undefined;
         const reply = messages.find(
@@ -185,7 +196,7 @@ describe("bot wake end-to-end over a real served subprocess", () => {
       expect(settled.reply.text.trim()).not.toBe("completed");
       expect(settled.reply.threadId).toBe(threadId);
     } finally {
-      server?.kill();
+      await server?.kill();
       removeBaseDir(baseDir);
       NodeFS.rmSync(projectDir, { recursive: true, force: true });
       removeBundle();

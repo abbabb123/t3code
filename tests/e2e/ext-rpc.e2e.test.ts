@@ -10,7 +10,9 @@ import { extDb, makeBaseDir, removeBaseDir, runExtWorktree } from "../helpers/ex
 describe("ext worktree list (real subprocess)", () => {
   it("empty base dir prints no worktrees tracked; after add the record appears in text and JSON", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       const empty = runExtWorktree(["list"], baseDir);
       expect(empty.exit).toBe(0);

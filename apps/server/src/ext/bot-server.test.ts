@@ -6,10 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -91,18 +88,12 @@ function serveWithConfig(
 
 const serveExtRpc = Effect.gen(function* () {
   const baseDir = makeBaseDir();
-  const config = ServerConfig.layerTest(process.cwd(), baseDir).pipe(
-    Layer.provide(baseNodeLayer),
-  );
+  const config = ServerConfig.layerTest(process.cwd(), baseDir).pipe(Layer.provide(baseNodeLayer));
   const served = yield* serveWithConfig(config);
   return { ...served, baseDir };
 });
 
-function rpcPost(
-  client: HttpClient.HttpClient,
-  token: string | undefined,
-  body: unknown,
-) {
+function rpcPost(client: HttpClient.HttpClient, token: string | undefined, body: unknown) {
   const request = HttpClientRequest.post("/ext/rpc").pipe(
     HttpClientRequest.setHeaders({ authorization: `Bearer ${token ?? ""}` }),
     HttpClientRequest.setBody(HttpBody.text(JSON.stringify(body), "application/json")),
@@ -206,12 +197,10 @@ it.effect("memory add and list round-trip over RPC", () =>
       scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
     });
     const bot = (
-      (yield* (
-        yield* rpcPost(client, operate.token, {
-          method: "bot.create",
-          params: { name: "Memory" },
-        })
-      ).json) as RpcSuccess
+      (yield* (yield* rpcPost(client, operate.token, {
+        method: "bot.create",
+        params: { name: "Memory" },
+      })).json) as RpcSuccess
     ).result as BotRecord;
 
     const added = yield* rpcPost(client, operate.token, {
@@ -238,12 +227,10 @@ it.effect("mailbox dispatch, wake, reply and archive flow over RPC", () =>
       scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
     });
     const bot = (
-      (yield* (
-        yield* rpcPost(client, operate.token, {
-          method: "bot.create",
-          params: { name: "Worker" },
-        })
-      ).json) as RpcSuccess
+      (yield* (yield* rpcPost(client, operate.token, {
+        method: "bot.create",
+        params: { name: "Worker" },
+      })).json) as RpcSuccess
     ).result as BotRecord;
 
     const dispatched = yield* rpcPost(client, operate.token, {
@@ -335,12 +322,10 @@ it.effect("unknown message id maps to 404 bot_message_not_found", () =>
       scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
     });
     const bot = (
-      (yield* (
-        yield* rpcPost(client, operate.token, {
-          method: "bot.create",
-          params: { name: "Worker" },
-        })
-      ).json) as RpcSuccess
+      (yield* (yield* rpcPost(client, operate.token, {
+        method: "bot.create",
+        params: { name: "Worker" },
+      })).json) as RpcSuccess
     ).result as BotRecord;
 
     const missingWake = yield* rpcPost(client, operate.token, {

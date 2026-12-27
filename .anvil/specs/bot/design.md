@@ -8,14 +8,14 @@ updated: 2026-12-21
 
 **模块级写域 glob 的唯一出处。** 第 6 列写模块独有边界；域级不变量在 `spec.md`，两处不重复。
 
-| 模块 | 职责 | 对外接口 | 写域 glob | 依赖方向 | 不变量 |
-|---|---|---|---|---|---|
-| `bot` | bot / 信箱 / 审批实体类型、opType 枚举、id 生成、工具名去重 | `BotRecord` · `BotMessageRecord` · `ApprovalRecord` · `BOT_OP_TYPES` · `BotOpType` · 状态联合类型 · `newBotId` · `newMessageId` · `newApprovalId` · `newMemoryNoteId` · `isBotOpType` · `trimTools` | `packages/ext/src/domain/bot.ts` | 无（纯类型 / 纯函数） | 不碰 IO、不引用核心；工具名 trim 去重；opType 白名单在此收口 |
-| `bot-service` | bot 业务唯一入口：身份校验、信箱状态流转、唤醒 / 回执记录、记忆与 outbox 文件读写、审批闸门状态机、not-found typed error；每次调用独立 open + close 独立库 | `listBots` · `getBotById` · `createBot` · `updateBotById` · `removeBot` · `listBotMemory` · `rememberBot` · `dispatchToBot` · `listBotMessageRecords` · `markWaking` · `replyToBot` · `archiveMessage` · `submitApproval` · `listApprovalRecords` · `getApprovalById` · `approveApproval` · `rejectApproval` · `withdrawApproval` · 五类 typed error · 输入 / 补丁类型 | `packages/ext/src/service/bot.ts` | `bot` + `bot-store` + `ext-store` | 不把 `ExtStore` 句柄泄给调用方；校验 / 状态机 / not-found / 记忆与 outbox 文件语义只在此层；store 不导出同名业务函数 |
-| `bot-store` | bot 身份 / 信箱 / 审批低层持久化，挂共享 `ext.sqlite`；家目录路径推导 | `botHomeDir` · `insertBotRecord` · `listBots` · `getBot` · `updateBot` · `deleteBotRecord` · `insertBotMessage` · `listBotMessages` · `getBotMessage` · `updateBotMessage` · `deleteBotMessages` · `insertApproval` · `listApprovals` · `getApproval` · `updateApproval` · `deleteBotApprovals` · 过滤 / 补丁类型 | `packages/ext/src/store/bot.ts` | `bot` + `ext-store`（`ExtStore` 句柄） | 只做 INSERT / 等值读取 / 字段更新 / 删除；不做校验、状态机、幂等、not-found 文案；家目录路径由 `store.paths.dir` 推导 |
-| `ext-store` | 扩展独立库连接、共享 schema；bot 三张表以最小建表 hook 挂入既有 `SCHEMA` | `openExtStore` · `ExtPaths` · `ExtStore` | `packages/ext/src/store/sqlite.ts` | `bot` 类型 + Node 内置模块 | 只有它写 `ext.sqlite`；bot 表只追加 `CREATE TABLE IF NOT EXISTS`，不改既有 `ext_worktree` 列与清单派生 |
-| `ext-cli` | `t3 ext bot` 子命令树薄接线，解析参数与文本 / JSON 输出；经 service 调业务；stateDir 经 `core-config.deriveServerPaths` 推导 | `extCommand`（bot 子组注册） | `apps/server/src/ext/cli.ts` | `bot-service` + `effect/cli` + 核心 `config` / `os-jank` | 不写 SQL、不承载业务规则；`--base-dir` 显式覆盖缺省；复用既有 `baseDirFlag` / `jsonFlag` / `resolveStateDir` / `failBotError` |
-| `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证、按方法 scope 授权、`params` 结构 / 类型校验、方法分发与错误映射；新增 `bot.*` 方法注册与 `callService` 分支 | `extRpcRouteLayer`（bot 方法表与分支） | `apps/server/src/ext/server.ts` | `bot-service` + 核心 `EnvironmentAuth` / `ServerHttp` / `ServerConfig` | 不直读写 store；只使用注入的 `ServerConfig.stateDir`；复用既有信封、scope 常量与错误映射顺序 |
+| 模块          | 职责                                                                                                                                                       | 对外接口                                                                                                                                                                                                                                                                                                                                                               | 写域 glob                          | 依赖方向                                                               | 不变量                                                                                                                        |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `bot`         | bot / 信箱 / 审批实体类型、opType 枚举、id 生成、工具名去重                                                                                                | `BotRecord` · `BotMessageRecord` · `ApprovalRecord` · `BOT_OP_TYPES` · `BotOpType` · 状态联合类型 · `newBotId` · `newMessageId` · `newApprovalId` · `newMemoryNoteId` · `isBotOpType` · `trimTools`                                                                                                                                                                    | `packages/ext/src/domain/bot.ts`   | 无（纯类型 / 纯函数）                                                  | 不碰 IO、不引用核心；工具名 trim 去重；opType 白名单在此收口                                                                  |
+| `bot-service` | bot 业务唯一入口：身份校验、信箱状态流转、唤醒 / 回执记录、记忆与 outbox 文件读写、审批闸门状态机、not-found typed error；每次调用独立 open + close 独立库 | `listBots` · `getBotById` · `createBot` · `updateBotById` · `removeBot` · `listBotMemory` · `rememberBot` · `dispatchToBot` · `listBotMessageRecords` · `markWaking` · `replyToBot` · `archiveMessage` · `submitApproval` · `listApprovalRecords` · `getApprovalById` · `approveApproval` · `rejectApproval` · `withdrawApproval` · 五类 typed error · 输入 / 补丁类型 | `packages/ext/src/service/bot.ts`  | `bot` + `bot-store` + `ext-store`                                      | 不把 `ExtStore` 句柄泄给调用方；校验 / 状态机 / not-found / 记忆与 outbox 文件语义只在此层；store 不导出同名业务函数          |
+| `bot-store`   | bot 身份 / 信箱 / 审批低层持久化，挂共享 `ext.sqlite`；家目录路径推导                                                                                      | `botHomeDir` · `insertBotRecord` · `listBots` · `getBot` · `updateBot` · `deleteBotRecord` · `insertBotMessage` · `listBotMessages` · `getBotMessage` · `updateBotMessage` · `deleteBotMessages` · `insertApproval` · `listApprovals` · `getApproval` · `updateApproval` · `deleteBotApprovals` · 过滤 / 补丁类型                                                      | `packages/ext/src/store/bot.ts`    | `bot` + `ext-store`（`ExtStore` 句柄）                                 | 只做 INSERT / 等值读取 / 字段更新 / 删除；不做校验、状态机、幂等、not-found 文案；家目录路径由 `store.paths.dir` 推导         |
+| `ext-store`   | 扩展独立库连接、共享 schema；bot 三张表以最小建表 hook 挂入既有 `SCHEMA`                                                                                   | `openExtStore` · `ExtPaths` · `ExtStore`                                                                                                                                                                                                                                                                                                                               | `packages/ext/src/store/sqlite.ts` | `bot` 类型 + Node 内置模块                                             | 只有它写 `ext.sqlite`；bot 表只追加 `CREATE TABLE IF NOT EXISTS`，不改既有 `ext_worktree` 列与清单派生                        |
+| `ext-cli`     | `t3 ext bot` 子命令树薄接线，解析参数与文本 / JSON 输出；经 service 调业务；stateDir 经 `core-config.deriveServerPaths` 推导                               | `extCommand`（bot 子组注册）                                                                                                                                                                                                                                                                                                                                           | `apps/server/src/ext/cli.ts`       | `bot-service` + `effect/cli` + 核心 `config` / `os-jank`               | 不写 SQL、不承载业务规则；`--base-dir` 显式覆盖缺省；复用既有 `baseDirFlag` / `jsonFlag` / `resolveStateDir` / `failBotError` |
+| `ext-host`    | 扩展 RPC 单端点 `POST /ext/rpc`：认证、按方法 scope 授权、`params` 结构 / 类型校验、方法分发与错误映射；新增 `bot.*` 方法注册与 `callService` 分支         | `extRpcRouteLayer`（bot 方法表与分支）                                                                                                                                                                                                                                                                                                                                 | `apps/server/src/ext/server.ts`    | `bot-service` + 核心 `EnvironmentAuth` / `ServerHttp` / `ServerConfig` | 不直读写 store；只使用注入的 `ServerConfig.stateDir`；复用既有信封、scope 常量与错误映射顺序                                  |
 
 ## 数据 / 接口契约
 
@@ -51,11 +51,11 @@ updated: 2026-12-21
 
 数据库文件仍为 `<stateDir>/ext/ext.sqlite`，WAL 模式；bot 表追加在既有 `SCHEMA`，`IF NOT EXISTS` 幂等建表：
 
-| 表 | 关键列 |
-|---|---|
-| `ext_bot` | `id TEXT PRIMARY KEY` · `name TEXT NOT NULL` · `role TEXT` · `model TEXT` · `tools_json TEXT NOT NULL DEFAULT '[]'` · `created_at TEXT NOT NULL` · `updated_at TEXT NOT NULL` |
-| `ext_bot_message` | `id TEXT PRIMARY KEY` · `bot_id TEXT NOT NULL` · `direction TEXT NOT NULL` · `kind TEXT NOT NULL` · `status TEXT NOT NULL` · `text TEXT NOT NULL` · `reply_to_id TEXT` · `thread_id TEXT` · `wakeup_state TEXT` · `receipt_at TEXT` · `created_at TEXT NOT NULL` · `updated_at TEXT NOT NULL` |
-| `ext_bot_approval` | `id TEXT PRIMARY KEY` · `bot_id TEXT` · `op_type TEXT NOT NULL` · `target TEXT NOT NULL` · `payload TEXT` · `status TEXT NOT NULL` · `created_at TEXT NOT NULL` · `updated_at TEXT NOT NULL` · `decided_at TEXT` |
+| 表                 | 关键列                                                                                                                                                                                                                                                                                        |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ext_bot`          | `id TEXT PRIMARY KEY` · `name TEXT NOT NULL` · `role TEXT` · `model TEXT` · `tools_json TEXT NOT NULL DEFAULT '[]'` · `created_at TEXT NOT NULL` · `updated_at TEXT NOT NULL`                                                                                                                 |
+| `ext_bot_message`  | `id TEXT PRIMARY KEY` · `bot_id TEXT NOT NULL` · `direction TEXT NOT NULL` · `kind TEXT NOT NULL` · `status TEXT NOT NULL` · `text TEXT NOT NULL` · `reply_to_id TEXT` · `thread_id TEXT` · `wakeup_state TEXT` · `receipt_at TEXT` · `created_at TEXT NOT NULL` · `updated_at TEXT NOT NULL` |
+| `ext_bot_approval` | `id TEXT PRIMARY KEY` · `bot_id TEXT` · `op_type TEXT NOT NULL` · `target TEXT NOT NULL` · `payload TEXT` · `status TEXT NOT NULL` · `created_at TEXT NOT NULL` · `updated_at TEXT NOT NULL` · `decided_at TEXT`                                                                              |
 
 - `bot-store` 函数为纯低层：INSERT 不生成业务默认值；UPDATE 只写传入字段，未命中返回 `null`；不做校验 / 状态机 / not-found 文案。
 - 家目录：`<stateDir>/ext/bots/<botId>/`；`memory.json` 结构 `{ notes: MemoryNote[] }`；`outbox/<msgId>.json` 结构 `{ version, messageId, botId, text, threadId, wakeupState, createdAt }`。
@@ -89,43 +89,43 @@ updated: 2026-12-21
 
 ### RPC 方法表（`POST /ext/rpc`）
 
-| 方法 | scope | params | service 调用 / 成功 result |
-|---|---|---|---|
-| `bot.list` | `orchestration:read` | `{}` | `listBots` → `{ bots: [...] }` |
-| `bot.get` | `orchestration:read` | `botId: string` | `getBotById` → 记录对象 |
-| `bot.create` | `orchestration:operate` | `name: string`；`role?` / `model?: string`；`tools?: stringArray` | `createBot` → 新建记录 |
-| `bot.update` | `orchestration:operate` | `botId: string`；`name?`；`role?` / `model?: stringNull`；`tools?: stringArray` | `updateBotById` → 更新后记录 |
-| `bot.remove` | `orchestration:operate` | `botId: string` | `removeBot` → `{ removed: true }` |
-| `bot.memory.list` | `orchestration:read` | `botId: string` | `listBotMemory` → `{ notes: [...] }` |
-| `bot.memory.add` | `orchestration:operate` | `botId: string`；`text: string` | `rememberBot` → `{ note }` |
-| `bot.message.list` | `orchestration:read` | `botId: string`；`status?: string` | `listBotMessageRecords` → `{ messages: [...] }` |
-| `bot.message.dispatch` | `orchestration:operate` | `botId: string`；`text: string`；`threadId?: string` | `dispatchToBot` → 消息记录 |
-| `bot.message.wake` | `orchestration:operate` | `botId: string`；`messageId: string` | `markWaking` → 消息记录 |
-| `bot.message.reply` | `orchestration:operate` | `botId: string`；`replyToId: string`；`text: string`；`threadId?: string` | `replyToBot` → `{ reply, original }` |
-| `bot.message.archive` | `orchestration:operate` | `botId: string`；`messageId: string` | `archiveMessage` → 消息记录 |
-| `bot.approval.list` | `orchestration:read` | `status?: string`；`botId?: string` | `listApprovalRecords` → `{ approvals: [...] }` |
-| `bot.approval.submit` | `orchestration:operate` | `opType: string`；`target: string`；`botId?` / `payload?: string` | `submitApproval` → 审批记录 |
-| `bot.approval.get` | `orchestration:read` | `id: string` | `getApprovalById` → 审批记录 |
-| `bot.approval.approve` | `orchestration:operate` | `id: string` | `approveApproval` → 审批记录 |
-| `bot.approval.reject` | `orchestration:operate` | `id: string` | `rejectApproval` → 审批记录 |
-| `bot.approval.withdraw` | `orchestration:operate` | `id: string` | `withdrawApproval` → 审批记录 |
+| 方法                    | scope                   | params                                                                          | service 调用 / 成功 result                      |
+| ----------------------- | ----------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `bot.list`              | `orchestration:read`    | `{}`                                                                            | `listBots` → `{ bots: [...] }`                  |
+| `bot.get`               | `orchestration:read`    | `botId: string`                                                                 | `getBotById` → 记录对象                         |
+| `bot.create`            | `orchestration:operate` | `name: string`；`role?` / `model?: string`；`tools?: stringArray`               | `createBot` → 新建记录                          |
+| `bot.update`            | `orchestration:operate` | `botId: string`；`name?`；`role?` / `model?: stringNull`；`tools?: stringArray` | `updateBotById` → 更新后记录                    |
+| `bot.remove`            | `orchestration:operate` | `botId: string`                                                                 | `removeBot` → `{ removed: true }`               |
+| `bot.memory.list`       | `orchestration:read`    | `botId: string`                                                                 | `listBotMemory` → `{ notes: [...] }`            |
+| `bot.memory.add`        | `orchestration:operate` | `botId: string`；`text: string`                                                 | `rememberBot` → `{ note }`                      |
+| `bot.message.list`      | `orchestration:read`    | `botId: string`；`status?: string`                                              | `listBotMessageRecords` → `{ messages: [...] }` |
+| `bot.message.dispatch`  | `orchestration:operate` | `botId: string`；`text: string`；`threadId?: string`                            | `dispatchToBot` → 消息记录                      |
+| `bot.message.wake`      | `orchestration:operate` | `botId: string`；`messageId: string`                                            | `markWaking` → 消息记录                         |
+| `bot.message.reply`     | `orchestration:operate` | `botId: string`；`replyToId: string`；`text: string`；`threadId?: string`       | `replyToBot` → `{ reply, original }`            |
+| `bot.message.archive`   | `orchestration:operate` | `botId: string`；`messageId: string`                                            | `archiveMessage` → 消息记录                     |
+| `bot.approval.list`     | `orchestration:read`    | `status?: string`；`botId?: string`                                             | `listApprovalRecords` → `{ approvals: [...] }`  |
+| `bot.approval.submit`   | `orchestration:operate` | `opType: string`；`target: string`；`botId?` / `payload?: string`               | `submitApproval` → 审批记录                     |
+| `bot.approval.get`      | `orchestration:read`    | `id: string`                                                                    | `getApprovalById` → 审批记录                    |
+| `bot.approval.approve`  | `orchestration:operate` | `id: string`                                                                    | `approveApproval` → 审批记录                    |
+| `bot.approval.reject`   | `orchestration:operate` | `id: string`                                                                    | `rejectApproval` → 审批记录                     |
+| `bot.approval.withdraw` | `orchestration:operate` | `id: string`                                                                    | `withdrawApproval` → 审批记录                   |
 
 ### 信封与错误码
 
 - 成功：`200 { "ok": true, "result": <service 返回> }`。
 - 错误：`{ "ok": false, "error": { "code": "...", "message": "..." } }`：
 
-| HTTP | code | 触发 |
-|---|---|---|
-| `401` | `unauthenticated` | 认证凭证缺失或无效 |
-| `403` | `insufficient_scope` | 会话 scope 不含方法所需 scope |
-| `404` | `unknown_method` | 方法不在方法表 |
-| `404` | `bot_not_found` | service 抛 `BotNotFoundError` |
-| `404` | `bot_message_not_found` | service 抛 `BotMessageNotFoundError` |
-| `404` | `approval_not_found` | service 抛 `ApprovalNotFoundError` |
-| `400` | `invalid_request` | body 非对象 / method 缺失或非字符串 / params 非对象 / 字段类型或必填不符 / service 抛 `BotValidationError` / `ApprovalInvalidStateError` |
-| `413` | （middleware 例外，不要求信封） | 请求体超 1 MiB（`ServerHttp.layerApiBodyLimit`） |
-| `500` | `internal_error` | 认证边界内部错误或未预期兜底 |
+| HTTP  | code                            | 触发                                                                                                                                     |
+| ----- | ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `401` | `unauthenticated`               | 认证凭证缺失或无效                                                                                                                       |
+| `403` | `insufficient_scope`            | 会话 scope 不含方法所需 scope                                                                                                            |
+| `404` | `unknown_method`                | 方法不在方法表                                                                                                                           |
+| `404` | `bot_not_found`                 | service 抛 `BotNotFoundError`                                                                                                            |
+| `404` | `bot_message_not_found`         | service 抛 `BotMessageNotFoundError`                                                                                                     |
+| `404` | `approval_not_found`            | service 抛 `ApprovalNotFoundError`                                                                                                       |
+| `400` | `invalid_request`               | body 非对象 / method 缺失或非字符串 / params 非对象 / 字段类型或必填不符 / service 抛 `BotValidationError` / `ApprovalInvalidStateError` |
+| `413` | （middleware 例外，不要求信封） | 请求体超 1 MiB（`ServerHttp.layerApiBodyLimit`）                                                                                         |
+| `500` | `internal_error`                | 认证边界内部错误或未预期兜底                                                                                                             |
 
 ### 固定处理顺序
 

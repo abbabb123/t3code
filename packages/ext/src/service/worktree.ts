@@ -7,11 +7,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import {
-  newWorktreeId,
-  normalizeWorktreePath,
-  type WorktreeRecord,
-} from "../domain/worktree.ts";
+import { newWorktreeId, normalizeWorktreePath, type WorktreeRecord } from "../domain/worktree.ts";
 import {
   deleteWorktreeRecord,
   getWorktree as storeGetWorktree,
@@ -25,10 +21,12 @@ import {
 
 export class WorktreeNotFoundError extends Error {
   readonly _tag = "WorktreeNotFoundError";
+  readonly worktreePath: string;
 
-  constructor(readonly worktreePath: string) {
+  constructor(worktreePath: string) {
     super(`worktree not found: ${worktreePath}`);
     this.name = "WorktreeNotFoundError";
+    this.worktreePath = worktreePath;
   }
 }
 
@@ -100,10 +98,7 @@ export function getWorktree(stateDir: string, rawPath: string): WorktreeRecord {
   });
 }
 
-export function createWorktree(
-  stateDir: string,
-  input: CreateWorktreeInput,
-): WorktreeRecord {
+export function createWorktree(stateDir: string, input: CreateWorktreeInput): WorktreeRecord {
   const path = normalizeRawPath(input.path);
   const label = input.label?.trim();
   if (input.label !== undefined && label !== undefined && label.length === 0) {

@@ -45,28 +45,34 @@ import type { BotCoreBridge } from "../bridge/index.ts";
 
 export class BotNotFoundError extends Error {
   readonly _tag = "BotNotFoundError";
+  readonly botId: string;
 
-  constructor(readonly botId: string) {
+  constructor(botId: string) {
     super(`bot not found: ${botId}`);
     this.name = "BotNotFoundError";
+    this.botId = botId;
   }
 }
 
 export class BotMessageNotFoundError extends Error {
   readonly _tag = "BotMessageNotFoundError";
+  readonly messageId: string;
 
-  constructor(readonly messageId: string) {
+  constructor(messageId: string) {
     super(`bot message not found: ${messageId}`);
     this.name = "BotMessageNotFoundError";
+    this.messageId = messageId;
   }
 }
 
 export class ApprovalNotFoundError extends Error {
   readonly _tag = "ApprovalNotFoundError";
+  readonly approvalId: string;
 
-  constructor(readonly approvalId: string) {
+  constructor(approvalId: string) {
     super(`approval not found: ${approvalId}`);
     this.name = "ApprovalNotFoundError";
+    this.approvalId = approvalId;
   }
 }
 
@@ -278,7 +284,11 @@ export function rememberBot(stateDir: string, botId: string, text: string): Memo
   });
 }
 
-export function dispatchToBot(stateDir: string, botId: string, input: DispatchInput): BotMessageRecord {
+export function dispatchToBot(
+  stateDir: string,
+  botId: string,
+  input: DispatchInput,
+): BotMessageRecord {
   const text = input.text.trim();
   if (text.length === 0) throw new BotValidationError("message text must not be empty");
   const now = new Date().toISOString();
@@ -456,7 +466,11 @@ export function replyToBot(
   });
 }
 
-export function archiveMessage(stateDir: string, botId: string, messageId: string): BotMessageRecord {
+export function archiveMessage(
+  stateDir: string,
+  botId: string,
+  messageId: string,
+): BotMessageRecord {
   const now = new Date().toISOString();
   return withStore(stateDir, (store) => {
     requireBot(store, botId);
@@ -520,7 +534,9 @@ function decideApproval(
   const existing = storeGetApproval(store, approvalId);
   if (existing === null) throw new ApprovalNotFoundError(approvalId);
   if (existing.status !== "pending") {
-    throw new ApprovalInvalidStateError(`approval ${approvalId} is ${existing.status}, not pending`);
+    throw new ApprovalInvalidStateError(
+      `approval ${approvalId} is ${existing.status}, not pending`,
+    );
   }
   const decided = updateApproval(store, approvalId, {
     status,
