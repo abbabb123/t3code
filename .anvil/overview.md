@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-27
+updated: 2026-12-28
 ---
 
 # 总方案 · T3 Code 自家 fork（worktree · bot · agent team）
@@ -22,7 +22,7 @@ updated: 2026-12-27
 - **跟随上游不费力**：上游发新 stable tag 后跑一次 `fork/sync.sh`，自家改动 rebase 到新 tag、过核心改动预算闸（核心 ≤5 文件 / ≤200 行）、推送；核心代码里不出现 bot / team 字样。
 - **worktree 是一等公民**：能独立建档、设父子、设归属、设保护位；受保护的 worktree，自动清理不会碰它。
 - **bot 是一等公民**：bot 有身份、自己的家目录、持久记忆、信箱；能被派消息、被唤醒、会回执；和它说话就是 T3 原生 thread。
-- **agent team 随叫随到**：项目里放几份角色 md（prompt / 工具子集 / 模型 / 权限），按项目、按次调用临时成队；无家目录、无跨次记忆；owner、bot、普通线程都能调。
+- **agent team 随叫随到**：项目里放几份角色 md（prompt / 工具子集 / 模型 / runtimeMode / interactionMode），按项目、按次拉起 T3 原生 Workflow 固定流程；无家目录、无跨次记忆；owner、bot、普通线程都能调。
 
 ## 2 不做什么
 
@@ -115,8 +115,8 @@ updated: 2026-12-27
 | Bot | bot 持久身份：配置、自己的家目录与持久记忆归属 |
 | Bot 信箱消息 | bot 收发的消息与状态（待处理 / 已回复 / 已归档），关联原生 thread |
 | 审批项 | 写操作闸门的待审批记录（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区） |
-| Team 角色定义 | 项目内的一份角色 md（name / description / prompt / 工具子集 / 模型 / 权限模式） |
-| Team 调用 | 一次临时编队：任务板、成员临时 thread、worker 回执与终态 |
+| Team 角色定义 | 项目内的一份角色 md（name / description / prompt / 工具子集 / 模型 / runtimeMode / interactionMode） |
+| Team 调用 | 一次固定流程：原生 Workflow run + `ext_team_flow` 薄索引，步骤 / 待答 / 结果回读 Workflows |
 
 **对外接口清单**（名词级：有哪几个口子 ＋ 一句用途；**契约细节在 `design.md`**）
 
@@ -138,7 +138,7 @@ updated: 2026-12-27
 | `bot` | bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层 |
 | `team` | team 业务域（单轨 Workflows）：角色 md v2 解析、固定流程启动、`ext_team_flow` 薄索引与 Workflows 投影；宿主适配 `teamFlowHost` 只读核心 `Workflows` 服务，核心 0 改动 |
 | `ext-store` | 扩展库基础件：`ext.sqlite` 连接、建表、低层读写与受保护清单派生，不承载业务语义 |
-| `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证 / scope / params 校验 / 方法分发与错误映射，业务规则走 worktree-service，不直读写 store |
+| `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证 / scope / params 校验 / 方法分发与错误映射，业务规则走各扩展 service，不直读写 store |
 | `core-bridge` | 只经核心公开面（`EventSinkV2.stream` / `OrchestratorV2.dispatch`）对接的适配层，隔离核心类型 |
 | `ext-cli` | CLI 命令树薄接线（`apps/server/src/ext/`），不承载业务逻辑 |
 | `ext-web` | P4 前端入口（侧栏三分区与 thread 标记，`apps/web/src/ext/`），只走 RPC |
@@ -199,7 +199,7 @@ updated: 2026-12-27
 | 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
 | worktree 一等公民 | 完整 | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`） |
 | bot 一等公民 | 完整（切片内） | 身份 / 家目录 / 记忆 / 信箱 / 审批闸门 + 唤醒桥接；r11 真 serve L4 成功闭环（唤醒 → 核心执行 → 终态回执写回）PASS | 
-| agent team | 完整（单轨 Workflows） | 角色 md v2 + 固定流程 `team-feature-dev` + 原生 Workflows 编排 + `ext_team_flow` 薄索引 + Web/CLI 入口（r12）；旧任务板 / worker / 扫描 / teamCore 下线；真 serve e2e 5 passed、真 Chromium 14 passed、单元/进程内 187 passed |
+| agent team | 完整（单轨 Workflows） | 角色 md v2 + 固定流程 `team-feature-dev` + 原生 Workflows 编排 + `ext_team_flow` 薄索引 + Web/CLI 入口（r12）；旧任务板 / worker / 扫描 / teamCore 下线；真 serve e2e 5 passed、真 Chromium 14 passed、单元/进程内 188 passed |
 | Web 入口（P4） | 可验收 | `apps/web/src/ext/**` 三分区 + 审批队列 + 团队调用 + thread 标记；mbpm2 真浏览器 10 步 PASS（`P4_BROWSER_OK`），单元/SSR 22 passed；核心挂接 2 行 |
 
 **砍到不能再砍**
