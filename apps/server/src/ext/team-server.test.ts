@@ -364,6 +364,26 @@ it.effect("未注册工作流：form 404 team_flow_not_registered", () => Effect
     expect(err.error.code).toBe("team_flow_not_registered");
   }));
 
+it.effect("启动通用失败：form 502 team_flow_start_failed（非 OFF / 非未注册）", () => Effect.gen(function* () {
+    const workflows: Workflows.Workflows = {
+      ...Workflows.disabled,
+      start: () => Effect.fail(new Workflows.WorkflowInputError({ problem: "workflow engine refused the run" })),
+    };
+    const env = yield* serveExtRpc(workflows);
+    const projectDir = makeThreeRoles();
+    const token = (yield* tokenOf(env.auth)).token;
+    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, DISABLED_ROLES));
+    expect(form.status).toBe(502);
+    const err = (yield* form.json) as RpcFailure;
+    expect(err.error.code).toBe("team_flow_start_failed");
+    expect(err.error.message).toContain("workflow engine refused the run");
+    // 启动失败不得落任何薄索引（list 仍为空）。
+    const store = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
+    expect(store.status).toBe(200);
+    const listBody = (yield* store.json) as RpcSuccess;
+    expect((listBody.result as { teams: ReadonlyArray<unknown> }).teams).toHaveLength(0);
+  }));
+
 it.effect("未知 id：get 404 team_flow_not_found", () => Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(makeFakeWorkflows(store));
