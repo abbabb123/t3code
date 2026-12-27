@@ -67,14 +67,18 @@ export function insertBotRecord(store: ExtStore, record: BotRecord): BotRecord {
 
 export function listBots(store: ExtStore): ReadonlyArray<BotRecord> {
   const rows = store.db
-    .prepare("SELECT id, name, role, model, tools_json, created_at, updated_at FROM ext_bot ORDER BY created_at, id")
+    .prepare(
+      "SELECT id, name, role, model, tools_json, created_at, updated_at FROM ext_bot ORDER BY created_at, id",
+    )
     .all() as unknown as BotRow[];
   return rows.map(toBotRecord);
 }
 
 export function getBot(store: ExtStore, botId: string): BotRecord | null {
   const row = store.db
-    .prepare("SELECT id, name, role, model, tools_json, created_at, updated_at FROM ext_bot WHERE id = ?")
+    .prepare(
+      "SELECT id, name, role, model, tools_json, created_at, updated_at FROM ext_bot WHERE id = ?",
+    )
     .get(botId) as unknown as BotRow | undefined;
   return row === undefined ? null : toBotRecord(row);
 }
@@ -289,7 +293,8 @@ export function listApprovals(
   store: ExtStore,
   filter: ApprovalFilter,
 ): ReadonlyArray<ApprovalRecord> {
-  let sql = "SELECT id, bot_id, op_type, target, payload, status, created_at, updated_at, decided_at FROM ext_bot_approval WHERE 1 = 1";
+  let sql =
+    "SELECT id, bot_id, op_type, target, payload, status, created_at, updated_at, decided_at FROM ext_bot_approval WHERE 1 = 1";
   const params: unknown[] = [];
   if (filter.botId !== undefined) {
     sql += " AND bot_id = ?";

@@ -5,12 +5,19 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeBaseDir, protectionManifest, removeBaseDir, runExtWorktree } from "../helpers/extCliHelper.ts";
+import {
+  makeBaseDir,
+  protectionManifest,
+  removeBaseDir,
+  runExtWorktree,
+} from "../helpers/extCliHelper.ts";
 
 describe("ext worktree unprotect (real subprocess)", () => {
   it("unprotect clears the protected flag and removes the path from the manifest", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       expect(runExtWorktree(["add", wtDir], baseDir).exit).toBe(0);
       expect(runExtWorktree(["protect", wtDir], baseDir).exit).toBe(0);

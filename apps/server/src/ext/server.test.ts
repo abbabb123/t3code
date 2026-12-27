@@ -6,10 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -98,9 +95,7 @@ function runCli(args: ReadonlyArray<string>) {
 
 const serveExtRpc = Effect.gen(function* () {
   const baseDir = makeBaseDir();
-  const config = ServerConfig.layerTest(process.cwd(), baseDir).pipe(
-    Layer.provide(baseNodeLayer),
-  );
+  const config = ServerConfig.layerTest(process.cwd(), baseDir).pipe(Layer.provide(baseNodeLayer));
   const served = yield* serveWithConfig(config);
   return { ...served, baseDir };
 });
@@ -187,44 +182,50 @@ it.effect("read-scoped token cannot call write methods (403 insufficient_scope)"
   }),
 );
 
-it.effect("create returns the record, idempotent for the same normalized path, and list reads it", () =>
-  Effect.gen(function* () {
-    const { auth, client, baseUrl } = yield* serveExtRpc;
-    const operate = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] });
-    const worktreePath = makeWorktreePath();
+it.effect(
+  "create returns the record, idempotent for the same normalized path, and list reads it",
+  () =>
+    Effect.gen(function* () {
+      const { auth, client, baseUrl } = yield* serveExtRpc;
+      const operate = yield* auth.issueSession({
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      });
+      const worktreePath = makeWorktreePath();
 
-    const first = yield* rpcPost(client, baseUrl, operate.token, {
-      method: "worktree.create",
-      params: { path: worktreePath, label: "Demo" },
-    });
-    assert.equal(first.status, 200);
-    const firstBody = (yield* first.json) as RpcSuccess;
-    const firstRecord = firstBody.result as WorktreeRecord;
-    assert.equal(firstRecord.path, worktreePath);
-    assert.equal(firstRecord.label, "Demo");
+      const first = yield* rpcPost(client, baseUrl, operate.token, {
+        method: "worktree.create",
+        params: { path: worktreePath, label: "Demo" },
+      });
+      assert.equal(first.status, 200);
+      const firstBody = (yield* first.json) as RpcSuccess;
+      const firstRecord = firstBody.result as WorktreeRecord;
+      assert.equal(firstRecord.path, worktreePath);
+      assert.equal(firstRecord.label, "Demo");
 
-    const second = yield* rpcPost(client, baseUrl, operate.token, {
-      method: "worktree.create",
-      params: { path: `${worktreePath}/` },
-    });
-    const secondBody = (yield* second.json) as RpcSuccess;
-    const secondRecord = secondBody.result as WorktreeRecord;
-    assert.equal(secondRecord.id, firstRecord.id);
+      const second = yield* rpcPost(client, baseUrl, operate.token, {
+        method: "worktree.create",
+        params: { path: `${worktreePath}/` },
+      });
+      const secondBody = (yield* second.json) as RpcSuccess;
+      const secondRecord = secondBody.result as WorktreeRecord;
+      assert.equal(secondRecord.id, firstRecord.id);
 
-    const list = yield* rpcPost(client, baseUrl, operate.token, {
-      method: "worktree.list",
-      params: {},
-    });
-    const listBody = (yield* list.json) as RpcSuccess;
-    const records = (listBody.result as { worktrees: WorktreeRecord[] }).worktrees;
-    assert.equal(records.length, 1);
-  }),
+      const list = yield* rpcPost(client, baseUrl, operate.token, {
+        method: "worktree.list",
+        params: {},
+      });
+      const listBody = (yield* list.json) as RpcSuccess;
+      const records = (listBody.result as { worktrees: WorktreeRecord[] }).worktrees;
+      assert.equal(records.length, 1);
+    }),
 );
 
 it.effect("get on an unregistered path is 404 worktree_not_found", () =>
   Effect.gen(function* () {
     const { auth, client, baseUrl } = yield* serveExtRpc;
-    const operate = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] });
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
     const missing = NodePath.join(makeBaseDir(), "does-not-exist");
 
     const response = yield* rpcPost(client, baseUrl, operate.token, {
@@ -240,7 +241,9 @@ it.effect("get on an unregistered path is 404 worktree_not_found", () =>
 it.effect("update clears nullable fields, rejects empty label, and protect/remove round-trip", () =>
   Effect.gen(function* () {
     const { auth, client, baseUrl } = yield* serveExtRpc;
-    const operate = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] });
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
     const worktreePath = makeWorktreePath();
 
     yield* rpcPost(client, baseUrl, operate.token, {
@@ -292,7 +295,9 @@ it.effect("update clears nullable fields, rejects empty label, and protect/remov
 it.effect("malformed params are rejected before reaching the service", () =>
   Effect.gen(function* () {
     const { auth, client, baseUrl } = yield* serveExtRpc;
-    const operate = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] });
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
 
     const nonBoolean = yield* rpcPost(client, baseUrl, operate.token, {
       method: "worktree.protect",
@@ -310,40 +315,42 @@ it.effect("malformed params are rejected before reaching the service", () =>
   }),
 );
 
-it.effect("missing and wrongly typed required params are rejected with 400 before the service", () =>
-  Effect.gen(function* () {
-    const { auth, client, baseUrl } = yield* serveExtRpc;
-    const operate = yield* auth.issueSession({
-      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
-    });
+it.effect(
+  "missing and wrongly typed required params are rejected with 400 before the service",
+  () =>
+    Effect.gen(function* () {
+      const { auth, client, baseUrl } = yield* serveExtRpc;
+      const operate = yield* auth.issueSession({
+        scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      });
 
-    const missingPath = yield* rpcPost(client, baseUrl, operate.token, {
-      method: "worktree.create",
-      params: { label: "Demo" },
-    });
-    assert.equal(missingPath.status, 400);
-    const missingBody = (yield* missingPath.json) as RpcFailure;
-    assert.equal(missingBody.error.code, "invalid_request");
-    assert.include(missingBody.error.message, "path is required");
+      const missingPath = yield* rpcPost(client, baseUrl, operate.token, {
+        method: "worktree.create",
+        params: { label: "Demo" },
+      });
+      assert.equal(missingPath.status, 400);
+      const missingBody = (yield* missingPath.json) as RpcFailure;
+      assert.equal(missingBody.error.code, "invalid_request");
+      assert.include(missingBody.error.message, "path is required");
 
-    const nonStringPath = yield* rpcPost(client, baseUrl, operate.token, {
-      method: "worktree.get",
-      params: { path: 123 },
-    });
-    assert.equal(nonStringPath.status, 400);
-    const nonStringBody = (yield* nonStringPath.json) as RpcFailure;
-    assert.equal(nonStringBody.error.code, "invalid_request");
-    assert.include(nonStringBody.error.message, "path must be a string");
+      const nonStringPath = yield* rpcPost(client, baseUrl, operate.token, {
+        method: "worktree.get",
+        params: { path: 123 },
+      });
+      assert.equal(nonStringPath.status, 400);
+      const nonStringBody = (yield* nonStringPath.json) as RpcFailure;
+      assert.equal(nonStringBody.error.code, "invalid_request");
+      assert.include(nonStringBody.error.message, "path must be a string");
 
-    const nonNullField = yield* rpcPost(client, baseUrl, operate.token, {
-      method: "worktree.update",
-      params: { path: makeWorktreePath(), projectId: 123 },
-    });
-    assert.equal(nonNullField.status, 400);
-    const nonNullBody = (yield* nonNullField.json) as RpcFailure;
-    assert.equal(nonNullBody.error.code, "invalid_request");
-    assert.include(nonNullBody.error.message, "projectId must be a string or null");
-  }),
+      const nonNullField = yield* rpcPost(client, baseUrl, operate.token, {
+        method: "worktree.update",
+        params: { path: makeWorktreePath(), projectId: 123 },
+      });
+      assert.equal(nonNullField.status, 400);
+      const nonNullBody = (yield* nonNullField.json) as RpcFailure;
+      assert.equal(nonNullBody.error.code, "invalid_request");
+      assert.include(nonNullBody.error.message, "projectId must be a string or null");
+    }),
 );
 
 it.effect("list over an empty state returns 200 with an empty worktrees array", () =>
@@ -367,7 +374,9 @@ it.effect("list over an empty state returns 200 with an empty worktrees array", 
 it.effect("requests over 1 MiB are rejected with 413 before the handler", () =>
   Effect.gen(function* () {
     const { auth, client, baseUrl } = yield* serveExtRpc;
-    const operate = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] });
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
     const oversized = { method: "worktree.list", params: {}, pad: "x".repeat(1024 * 1024) };
 
     const response = yield* rpcPost(client, baseUrl, operate.token, oversized);
@@ -387,15 +396,7 @@ it.effect("CLI and RPC share the same stateDir and keep one normalized record", 
       scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
     });
 
-    yield* runCli([
-      "worktree",
-      "add",
-      worktreePath,
-      "--base-dir",
-      baseDir,
-      "--label",
-      "Demo",
-    ]);
+    yield* runCli(["worktree", "add", worktreePath, "--base-dir", baseDir, "--label", "Demo"]);
 
     const get = yield* rpcPost(client, baseUrl, operate.token, {
       method: "worktree.get",
@@ -439,7 +440,9 @@ it.effect("unexpected service failures map to 500 internal_error with the envelo
       stateDir: blocker,
     });
     const { auth, client, baseUrl } = yield* serveWithConfig(normalConfig, brokenConfig);
-    const operate = yield* auth.issueSession({ scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope] });
+    const operate = yield* auth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+    });
 
     const response = yield* rpcPost(client, baseUrl, operate.token, {
       method: "worktree.list",

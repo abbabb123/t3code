@@ -8,16 +8,16 @@ updated: 2026-12-21
 
 **模块级写域 glob 的唯一出处。** 第 6 列写模块独有边界；域级不变量在 `spec.md`，两处不重复。
 
-| 模块 | 职责 | 对外接口 | 写域 glob | 依赖方向 | 不变量 |
-|---|---|---|---|---|---|
-| `worktree` | worktree 实体类型、路径规范化与 id 生成 | `WorktreeRecord` · `NewWorktreeInput` · `normalizeWorktreePath` · `newWorktreeId` | `packages/ext/src/domain/worktree.ts` | 无（纯类型 / 纯函数） | 不碰 IO、不引用核心；空路径抛错，尾斜杠归一 |
-| `worktree-service` | worktree 业务唯一入口：路径展开 / resolve / 存在时 realpath / normalize、幂等、默认 label、not-found typed error、可空字段校验；每次调用独立 open + close 独立库 | `listWorktrees` · `getWorktree` · `createWorktree` · `updateWorktree` · `setWorktreeProtected` · `removeWorktree` · `WorktreeNotFoundError` · `WorktreeValidationError` · `CreateWorktreeInput` · `WorktreePatch` | `packages/ext/src/service/worktree.ts` | `worktree` + `ext-store` | 不把 `ExtStore` 句柄泄给调用方；幂等 / 默认 label / not-found / 可空字段校验只在此层；store 不导出同名业务函数 |
-| `ext-store` | 扩展独立库连接、schema、worktree 低层持久化与保护清单派生重写 | `extPaths` · `openExtStore` · `listWorktrees` · `getWorktree` · `insertWorktreeRecord` · `updateWorktree` · `updateWorktreeProtection` · `deleteWorktreeRecord` | `packages/ext/src/store/sqlite.ts` | `worktree` + Node 内置模块 | 只有它写 `ext.sqlite` 与 `protected-worktrees.txt`；清单由 `protected=1` 派生；不做幂等 / 默认 label / not-found / 可空字段校验（归 service） |
-| `ext-cli` | `t3 ext worktree` 子命令树薄接线，解析参数与输出文本 / JSON；经 service 调业务，stateDir 经 `core-config.deriveServerPaths` 推导 | `extCommand` | `apps/server/src/ext/cli.ts` | `worktree-service` + `effect/cli` + 核心 `config` / `os-jank` | 不写 SQL、不承载业务规则；`--base-dir` 显式覆盖缺省，stateDir 由 `deriveServerPaths` 推导（`<baseDir>/userdata`）；复用 `os-jank.resolveBaseDir` |
-| `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证、按方法 scope 授权、`params` 结构 / 类型校验、方法分发与错误映射 | `extRpcRouteLayer` | `apps/server/src/ext/server.ts` | `worktree-service` + 核心 `EnvironmentAuth` / `ServerHttp` / `ServerConfig` | 不直读写 store；只使用注入的 `ServerConfig.stateDir`；按固定顺序处理；请求体 1 MiB 上限走 `ServerHttp.layerApiBodyLimit` |
-| `core-cleanup` | 核心自动清理谓词的保护位判断与回归测试 | 清理服务 `make` 内保护判断；测试 “keeps a worktree listed in the extension protection manifest” | `apps/server/src/storageCleanup.ts` · `apps/server/src/storageCleanup.test.ts` | 只读 `<stateDir>/ext/protected-worktrees.txt` | 仅插入 keep 判断；清单缺失当作空；判断放内层 `Effect.gen` |
-| `core-cli-registry` | 核心 CLI 注册 `ext` 懒加载入口 | `binCli` 子命令表新增 `ext` 项 | `apps/server/src/binCli.ts` | 懒加载 `ext-cli` | 只增注册行，不改现有命令流程 |
-| `core-http-registry` | 核心 HTTP 路由挂载扩展 RPC 层 | `ExtRpc.extRpcRouteLayer` 挂载点 | `apps/server/src/server.ts` | `ext-host` | 仅 import 一行与 `layerMakeRoutes` 注册一行；核心 diff 不出现 worktree 业务规则 |
+| 模块                 | 职责                                                                                                                                                             | 对外接口                                                                                                                                                                                                          | 写域 glob                                                                      | 依赖方向                                                                    | 不变量                                                                                                                                           |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `worktree`           | worktree 实体类型、路径规范化与 id 生成                                                                                                                          | `WorktreeRecord` · `NewWorktreeInput` · `normalizeWorktreePath` · `newWorktreeId`                                                                                                                                 | `packages/ext/src/domain/worktree.ts`                                          | 无（纯类型 / 纯函数）                                                       | 不碰 IO、不引用核心；空路径抛错，尾斜杠归一                                                                                                      |
+| `worktree-service`   | worktree 业务唯一入口：路径展开 / resolve / 存在时 realpath / normalize、幂等、默认 label、not-found typed error、可空字段校验；每次调用独立 open + close 独立库 | `listWorktrees` · `getWorktree` · `createWorktree` · `updateWorktree` · `setWorktreeProtected` · `removeWorktree` · `WorktreeNotFoundError` · `WorktreeValidationError` · `CreateWorktreeInput` · `WorktreePatch` | `packages/ext/src/service/worktree.ts`                                         | `worktree` + `ext-store`                                                    | 不把 `ExtStore` 句柄泄给调用方；幂等 / 默认 label / not-found / 可空字段校验只在此层；store 不导出同名业务函数                                   |
+| `ext-store`          | 扩展独立库连接、schema、worktree 低层持久化与保护清单派生重写                                                                                                    | `extPaths` · `openExtStore` · `listWorktrees` · `getWorktree` · `insertWorktreeRecord` · `updateWorktree` · `updateWorktreeProtection` · `deleteWorktreeRecord`                                                   | `packages/ext/src/store/sqlite.ts`                                             | `worktree` + Node 内置模块                                                  | 只有它写 `ext.sqlite` 与 `protected-worktrees.txt`；清单由 `protected=1` 派生；不做幂等 / 默认 label / not-found / 可空字段校验（归 service）    |
+| `ext-cli`            | `t3 ext worktree` 子命令树薄接线，解析参数与输出文本 / JSON；经 service 调业务，stateDir 经 `core-config.deriveServerPaths` 推导                                 | `extCommand`                                                                                                                                                                                                      | `apps/server/src/ext/cli.ts`                                                   | `worktree-service` + `effect/cli` + 核心 `config` / `os-jank`               | 不写 SQL、不承载业务规则；`--base-dir` 显式覆盖缺省，stateDir 由 `deriveServerPaths` 推导（`<baseDir>/userdata`）；复用 `os-jank.resolveBaseDir` |
+| `ext-host`           | 扩展 RPC 单端点 `POST /ext/rpc`：认证、按方法 scope 授权、`params` 结构 / 类型校验、方法分发与错误映射                                                           | `extRpcRouteLayer`                                                                                                                                                                                                | `apps/server/src/ext/server.ts`                                                | `worktree-service` + 核心 `EnvironmentAuth` / `ServerHttp` / `ServerConfig` | 不直读写 store；只使用注入的 `ServerConfig.stateDir`；按固定顺序处理；请求体 1 MiB 上限走 `ServerHttp.layerApiBodyLimit`                         |
+| `core-cleanup`       | 核心自动清理谓词的保护位判断与回归测试                                                                                                                           | 清理服务 `make` 内保护判断；测试 “keeps a worktree listed in the extension protection manifest”                                                                                                                   | `apps/server/src/storageCleanup.ts` · `apps/server/src/storageCleanup.test.ts` | 只读 `<stateDir>/ext/protected-worktrees.txt`                               | 仅插入 keep 判断；清单缺失当作空；判断放内层 `Effect.gen`                                                                                        |
+| `core-cli-registry`  | 核心 CLI 注册 `ext` 懒加载入口                                                                                                                                   | `binCli` 子命令表新增 `ext` 项                                                                                                                                                                                    | `apps/server/src/binCli.ts`                                                    | 懒加载 `ext-cli`                                                            | 只增注册行，不改现有命令流程                                                                                                                     |
+| `core-http-registry` | 核心 HTTP 路由挂载扩展 RPC 层                                                                                                                                    | `ExtRpc.extRpcRouteLayer` 挂载点                                                                                                                                                                                  | `apps/server/src/server.ts`                                                    | `ext-host`                                                                  | 仅 import 一行与 `layerMakeRoutes` 注册一行；核心 diff 不出现 worktree 业务规则                                                                  |
 
 ## 数据 / 接口契约
 
@@ -41,16 +41,16 @@ updated: 2026-12-21
 
 - 数据库文件 `<stateDir>/ext/ext.sqlite`，WAL 模式；唯一表：
 
-  | 列 | 类型 / 约束 |
-  |---|---|
-  | `id` | `TEXT PRIMARY KEY` |
-  | `path` | `TEXT NOT NULL UNIQUE` |
-  | `label` | `TEXT NOT NULL` |
-  | `project_id` | `TEXT` |
-  | `parent_id` | `TEXT` |
-  | `owner` | `TEXT` |
-  | `protected` | `INTEGER NOT NULL DEFAULT 0` |
-  | `created_at` | `TEXT NOT NULL` |
+  | 列           | 类型 / 约束                  |
+  | ------------ | ---------------------------- |
+  | `id`         | `TEXT PRIMARY KEY`           |
+  | `path`       | `TEXT NOT NULL UNIQUE`       |
+  | `label`      | `TEXT NOT NULL`              |
+  | `project_id` | `TEXT`                       |
+  | `parent_id`  | `TEXT`                       |
+  | `owner`      | `TEXT`                       |
+  | `protected`  | `INTEGER NOT NULL DEFAULT 0` |
+  | `created_at` | `TEXT NOT NULL`              |
 
 - `insertWorktreeRecord(store, record)`：直接 INSERT 传入记录，不做幂等 / 默认值决策。
 - `updateWorktree(store, path, patch)`：低层 UPDATE 只写传入字段；未命中返回 null；不做 label 校验 / 幂等 / 默认值（归 service）。
@@ -76,29 +76,29 @@ updated: 2026-12-21
 
 ### RPC 方法表（`POST /ext/rpc`）
 
-| 方法 | scope | params | service 调用 / 成功 result |
-|---|---|---|---|
-| `worktree.list` | `orchestration:read` | `{}` | `listWorktrees` → `{ worktrees: [...] }` |
-| `worktree.get` | `orchestration:read` | `path: string` | `getWorktree` → 记录对象 |
-| `worktree.create` | `orchestration:operate` | `path: string`；`label?: string`；`projectId?` / `parentId?` / `owner?: stringNull` | `createWorktree` → 新建记录 |
-| `worktree.update` | `orchestration:operate` | `path: string`；`label?: string`；`projectId?` / `parentId?` / `owner?: stringNull` | `updateWorktree` → 更新后记录 |
-| `worktree.protect` | `orchestration:operate` | `path: string`；`protected: boolean` | `setWorktreeProtected` → 更新后记录 |
-| `worktree.remove` | `orchestration:operate` | `path: string` | `removeWorktree` → `{ removed: true }` |
+| 方法               | scope                   | params                                                                              | service 调用 / 成功 result               |
+| ------------------ | ----------------------- | ----------------------------------------------------------------------------------- | ---------------------------------------- |
+| `worktree.list`    | `orchestration:read`    | `{}`                                                                                | `listWorktrees` → `{ worktrees: [...] }` |
+| `worktree.get`     | `orchestration:read`    | `path: string`                                                                      | `getWorktree` → 记录对象                 |
+| `worktree.create`  | `orchestration:operate` | `path: string`；`label?: string`；`projectId?` / `parentId?` / `owner?: stringNull` | `createWorktree` → 新建记录              |
+| `worktree.update`  | `orchestration:operate` | `path: string`；`label?: string`；`projectId?` / `parentId?` / `owner?: stringNull` | `updateWorktree` → 更新后记录            |
+| `worktree.protect` | `orchestration:operate` | `path: string`；`protected: boolean`                                                | `setWorktreeProtected` → 更新后记录      |
+| `worktree.remove`  | `orchestration:operate` | `path: string`                                                                      | `removeWorktree` → `{ removed: true }`   |
 
 ### 信封与错误码
 
 - 成功：`200 { "ok": true, "result": <service 返回> }`。
 - 错误：`{ "ok": false, "error": { "code": "...", "message": "..." } }`：
 
-  | HTTP | code | 触发 |
-  |---|---|---|
-  | `401` | `unauthenticated` | 认证凭证缺失或无效 |
-  | `403` | `insufficient_scope` | 会话 scope 不含方法所需 scope |
-  | `404` | `unknown_method` | 方法不在方法表 |
-  | `404` | `worktree_not_found` | service 抛 `WorktreeNotFoundError` |
-  | `400` | `invalid_request` | body 非对象 / method 缺失或非字符串 / params 非对象 / 字段类型或必填不符 / service 抛 `WorktreeValidationError` |
-  | `413` | （middleware 例外，不要求信封） | 请求体超 1 MiB（`ServerHttp.layerApiBodyLimit`） |
-  | `500` | `internal_error` | 认证边界内部错误或未预期兜底 |
+  | HTTP  | code                            | 触发                                                                                                            |
+  | ----- | ------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+  | `401` | `unauthenticated`               | 认证凭证缺失或无效                                                                                              |
+  | `403` | `insufficient_scope`            | 会话 scope 不含方法所需 scope                                                                                   |
+  | `404` | `unknown_method`                | 方法不在方法表                                                                                                  |
+  | `404` | `worktree_not_found`            | service 抛 `WorktreeNotFoundError`                                                                              |
+  | `400` | `invalid_request`               | body 非对象 / method 缺失或非字符串 / params 非对象 / 字段类型或必填不符 / service 抛 `WorktreeValidationError` |
+  | `413` | （middleware 例外，不要求信封） | 请求体超 1 MiB（`ServerHttp.layerApiBodyLimit`）                                                                |
+  | `500` | `internal_error`                | 认证边界内部错误或未预期兜底                                                                                    |
 
 ### 固定处理顺序
 

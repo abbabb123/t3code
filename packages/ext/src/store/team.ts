@@ -46,8 +46,7 @@ function toIndex(row: FlowRow): TeamFlowIndex {
   };
 }
 
-const SELECT_COLUMNS =
-  "team_id, run_id, flow, project_dir, caller_kind, caller_id, created_at";
+const SELECT_COLUMNS = "team_id, run_id, flow, project_dir, caller_kind, caller_id, created_at";
 
 export function insertTeamFlow(db: DatabaseSync, row: TeamFlowIndex): void {
   db.prepare(

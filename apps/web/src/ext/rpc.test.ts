@@ -46,12 +46,13 @@ describe("resolveExtBaseUrl", () => {
 
 describe("defaultTransport", () => {
   it("POST 到 /ext/rpc，携带 JSON 信封与同源凭证", async () => {
-    const fetchStub = vi.fn(async () =>
-      ({
-        ok: true,
-        status: 200,
-        json: async () => ({ ok: true, result: { bots: [] } }),
-      }) as Response,
+    const fetchStub = vi.fn(
+      async () =>
+        ({
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, result: { bots: [] } }),
+        }) as Response,
     );
     const transport = defaultTransport({
       baseUrl: "http://127.0.0.1:3999",
@@ -70,8 +71,9 @@ describe("defaultTransport", () => {
   });
 
   it("getToken 提供时带 Bearer 头", async () => {
-    const fetchStub = vi.fn(async () =>
-      ({ ok: true, status: 200, json: async () => ({ ok: true, result: null }) }) as Response,
+    const fetchStub = vi.fn(
+      async () =>
+        ({ ok: true, status: 200, json: async () => ({ ok: true, result: null }) }) as Response,
     );
     const transport = defaultTransport({
       baseUrl: "http://127.0.0.1:3999",
@@ -85,8 +87,15 @@ describe("defaultTransport", () => {
   });
 
   it("HTTP 非 2xx 且无 JSON 体时映射 http_<status>", async () => {
-    const fetchStub = vi.fn(async () =>
-      ({ ok: false, status: 500, json: async () => { throw new Error("empty"); } }) as Response,
+    const fetchStub = vi.fn(
+      async () =>
+        ({
+          ok: false,
+          status: 500,
+          json: async () => {
+            throw new Error("empty");
+          },
+        }) as Response,
     );
     const transport = defaultTransport({ baseUrl: "http://127.0.0.1:3999", fetchImpl: fetchStub });
     await expect(transport("worktree.list", {})).rejects.toMatchObject({ code: "http_500" });

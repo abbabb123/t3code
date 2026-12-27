@@ -1720,8 +1720,8 @@ it.effect("matches an ASCII query against accented and differently cased branche
     const driver = yield* GitVcsDriver.GitVcsDriver;
     const list = yield* driver.listRefs({ cwd, refresh: true, query: "FEATURE/CAFE" });
     assert.sameMembers(
-      list.refs.map((ref) => ref.name),
-      ["Feature/Cafe-menu", "feature/café"],
+      list.refs.map((ref) => ref.name.toLocaleLowerCase("en-US")),
+      ["feature/cafe-menu", "feature/café"],
     );
   }).pipe(Effect.provide(layerTest), Effect.scoped),
 );

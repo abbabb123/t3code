@@ -38,18 +38,18 @@ updated: 2026-12-20
 
 ### B owner 固定标题与重叠检查记录
 
-| owner | Decides | Holds or writes | Creates | Starts | Publishes to | Used by | Does not own |
-|---|---|---|---|---|---|---|---|
-| `worktree` | 实体字段、id 格式、纯 `normalizeWorktreePath` | 无 | id / 纯归一结果 | 无 | 无 | `worktree-service` · `ext-store` | IO、realpath、业务幂等 |
-| `worktree-service` | 路径规范化、域校验、幂等、默认 label、not-found、typed error、连接生命周期 | 无长连接（每操作 open/close） | 规范化路径 / 业务结果 | 无 | 无 | `ext-cli` · `ext-host` | SQL schema、清单派生格式、HTTP、CLI 输出 |
-| `ext-store` | 表结构与低层 CRUD、清单派生公式 | `ext.sqlite`、`protected-worktrees.txt` | 表行 / 派生清单 | 无 | `protected-worktrees.txt` | `worktree-service`；核心清理只读文件 | 业务校验、幂等、默认 label、not-found 错误、HTTP |
-| `ext-cli` | CLI flag 解析、`--base-dir` / `T3CODE_HOME` 选择、文本 / JSON 输出 | 无 | 无 | 无 | CLI stdout / exit | owner · 脚本 | 业务规则、SQL、stateDir 推导、realpath |
-| `ext-host` | `/ext/rpc` 信封 / params 结构校验、认证与 scope 调用、method 分发、错误码映射 | 无 | `extRpcRouteLayer` | 无 | 核心 `HttpRouter` | `server.ts` · 客户端 | 域规则、持久化、stateDir 推导、认证实现 |
-| `core-auth` | 凭据校验与 scope 语义 | session / scopes | session | 无 | authenticated principal | 全部 HTTP 路由含 `ext-host` | worktree 业务规则 |
-| `core-config` | `deriveServerPaths` 的 stateDir 推导 | 派生路径 | `ServerConfig` | 无 | `ServerConfig` / `deriveServerPaths` | server、`ext-host`、`ext-cli`、storageCleanup | ext 子目录（`extPaths`） |
-| `core-cleanup` | 清理谓词与 `keep("protected")` | 只读清单 | 无 | 清理轮询 | 清理结果条目 | 核心清理服务 | 清单内容、保护位真源 |
-| `core-cli-registry` | `ext` 懒加载注册项 | `binCli.ts` 注册表 | 无 | 无 | `t3 ext` 入口 | CLI 根命令 | ext 子命令树、业务规则 |
-| `core-http-registry` | HTTP 路由层组合与顺序 | `server.ts` layer 列表 | 路由组合 | 无 | `HttpRouter.serve` | server 启动 | 具体路由实现、业务规则 |
+| owner                | Decides                                                                       | Holds or writes                         | Creates               | Starts   | Publishes to                         | Used by                                       | Does not own                                     |
+| -------------------- | ----------------------------------------------------------------------------- | --------------------------------------- | --------------------- | -------- | ------------------------------------ | --------------------------------------------- | ------------------------------------------------ |
+| `worktree`           | 实体字段、id 格式、纯 `normalizeWorktreePath`                                 | 无                                      | id / 纯归一结果       | 无       | 无                                   | `worktree-service` · `ext-store`              | IO、realpath、业务幂等                           |
+| `worktree-service`   | 路径规范化、域校验、幂等、默认 label、not-found、typed error、连接生命周期    | 无长连接（每操作 open/close）           | 规范化路径 / 业务结果 | 无       | 无                                   | `ext-cli` · `ext-host`                        | SQL schema、清单派生格式、HTTP、CLI 输出         |
+| `ext-store`          | 表结构与低层 CRUD、清单派生公式                                               | `ext.sqlite`、`protected-worktrees.txt` | 表行 / 派生清单       | 无       | `protected-worktrees.txt`            | `worktree-service`；核心清理只读文件          | 业务校验、幂等、默认 label、not-found 错误、HTTP |
+| `ext-cli`            | CLI flag 解析、`--base-dir` / `T3CODE_HOME` 选择、文本 / JSON 输出            | 无                                      | 无                    | 无       | CLI stdout / exit                    | owner · 脚本                                  | 业务规则、SQL、stateDir 推导、realpath           |
+| `ext-host`           | `/ext/rpc` 信封 / params 结构校验、认证与 scope 调用、method 分发、错误码映射 | 无                                      | `extRpcRouteLayer`    | 无       | 核心 `HttpRouter`                    | `server.ts` · 客户端                          | 域规则、持久化、stateDir 推导、认证实现          |
+| `core-auth`          | 凭据校验与 scope 语义                                                         | session / scopes                        | session               | 无       | authenticated principal              | 全部 HTTP 路由含 `ext-host`                   | worktree 业务规则                                |
+| `core-config`        | `deriveServerPaths` 的 stateDir 推导                                          | 派生路径                                | `ServerConfig`        | 无       | `ServerConfig` / `deriveServerPaths` | server、`ext-host`、`ext-cli`、storageCleanup | ext 子目录（`extPaths`）                         |
+| `core-cleanup`       | 清理谓词与 `keep("protected")`                                                | 只读清单                                | 无                    | 清理轮询 | 清理结果条目                         | 核心清理服务                                  | 清单内容、保护位真源                             |
+| `core-cli-registry`  | `ext` 懒加载注册项                                                            | `binCli.ts` 注册表                      | 无                    | 无       | `t3 ext` 入口                        | CLI 根命令                                    | ext 子命令树、业务规则                           |
+| `core-http-registry` | HTTP 路由层组合与顺序                                                         | `server.ts` layer 列表                  | 路由组合              | 无       | `HttpRouter.serve`                   | server 启动                                   | 具体路由实现、业务规则                           |
 
 **重叠检查记录**：业务规则（幂等 / 默认 label / not-found / 校验）仅 `worktree-service` 决定，`ext-store` 只留持久化与清单派生公式并对旧业务导出改名删除；路径规范化仅 service 做（CLI / RPC 都传原始路径，store 只按已规范化路径匹配）；stateDir 仅 `core-config` 推导（CLI 不硬编码、不探测活动 server，ext-host 只用注入 `ServerConfig.stateDir`）；认证 / scope 语义归 `core-auth`，`ext-host` 只调用并映射错误码；RPC 信封 / params 结构校验归 `ext-host`，域校验归 service；保护位业务决定归 service，清单格式 / 写文件归 store，核心 `core-cleanup` 只读；CLI 输出归 `ext-cli`；HTTP 层组合归 `core-http-registry`，路由实现归 `ext-host`。逐列核对无重叠，R1–R3 已清零。
 

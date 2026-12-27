@@ -111,8 +111,12 @@ describe("bot.message.wake 前置判定", () => {
   });
 
   it("非入站 / 非 pending / 非 queued 时拒绝", () => {
-    expect(evaluateWakeMessage(wakeMessage({ direction: "outbound" }))).toMatchObject({ ok: false });
+    expect(evaluateWakeMessage(wakeMessage({ direction: "outbound" }))).toMatchObject({
+      ok: false,
+    });
     expect(evaluateWakeMessage(wakeMessage({ status: "replied" }))).toMatchObject({ ok: false });
-    expect(evaluateWakeMessage(wakeMessage({ wakeupState: "waking" }))).toMatchObject({ ok: false });
+    expect(evaluateWakeMessage(wakeMessage({ wakeupState: "waking" }))).toMatchObject({
+      ok: false,
+    });
   });
 });

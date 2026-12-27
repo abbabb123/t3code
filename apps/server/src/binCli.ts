@@ -273,7 +273,8 @@ function makeSubcommandEntries(
     },
     {
       name: "ext",
-      description: "Manage extension-layer state (worktree entity, protection manifest).",
+      description:
+        "Manage extension-layer state (worktree entity, bots, approval gate, team flows).",
       load: () => import("./ext/cli.ts").then((m) => m.extCommand),
     },
     serviceLauncherCommand,

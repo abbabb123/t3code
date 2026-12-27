@@ -10,22 +10,22 @@ updated: 2026-12-21
 
 ## 测试结果（合并树串行复跑）
 
-| 层 | 文件 | 通过 / 总数 | 备注 |
-|---|---|---|---|
-| service | `packages/ext/src/service/bot.test.ts` | 18 / 18 | — |
-| | `packages/ext/src/service/worktree.test.ts` | 21 / 21 | 既有回归 |
-| | `packages/ext/src/service/team.test.ts` | 13 / 13 | 合并后建表断言补 bot 三表 |
-| CLI 进程内 | `apps/server/src/ext/bot-cli.test.ts` | 6 / 6 | — |
-| RPC 进程内 | `apps/server/src/ext/bot-server.test.ts` | 9 / 9 | — |
-| | `apps/server/src/ext/cli.test.ts` / `server.test.ts` / `ext-rpc.e2e.test.ts` | 16 / 17 / 4 | 既有回归 |
-| | `apps/server/src/ext/team-cli.test.ts` / `team-server.test.ts` | 5 / 8 | — |
-| CLI 真子进程 | `tests/e2e/bot-identity.e2e.test.ts` | 5 / 5 | — |
-| HTTP L4 | `tests/e2e/bot-rpc-http.e2e.test.ts` | 1 / 1 | 真实 serve 子进程 |
-| | `tests/e2e/ext-rpc-http.e2e.test.ts` | 1 / 1 | 既有回归 |
-| | `tests/e2e/team-rpc-http.e2e.test.ts` | 1 / 1 | 81.86s |
-| worktree L4 | `tests/e2e/remove-worktree.e2e.test.ts` | 1 / 1 | 39.54s，真绿 |
-| | 其余既有 worktree e2e（register / idempotent-add / path-normalization / persistence-isolation / protect / unprotect / ext-rpc / team-form） | 12 / 12 | 既有回归 |
-| **合计** | 23 文件 | **135 passed / 0 failed** | — |
+| 层           | 文件                                                                                                                                        | 通过 / 总数               | 备注                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- | ------------------------- |
+| service      | `packages/ext/src/service/bot.test.ts`                                                                                                      | 18 / 18                   | —                         |
+|              | `packages/ext/src/service/worktree.test.ts`                                                                                                 | 21 / 21                   | 既有回归                  |
+|              | `packages/ext/src/service/team.test.ts`                                                                                                     | 13 / 13                   | 合并后建表断言补 bot 三表 |
+| CLI 进程内   | `apps/server/src/ext/bot-cli.test.ts`                                                                                                       | 6 / 6                     | —                         |
+| RPC 进程内   | `apps/server/src/ext/bot-server.test.ts`                                                                                                    | 9 / 9                     | —                         |
+|              | `apps/server/src/ext/cli.test.ts` / `server.test.ts` / `ext-rpc.e2e.test.ts`                                                                | 16 / 17 / 4               | 既有回归                  |
+|              | `apps/server/src/ext/team-cli.test.ts` / `team-server.test.ts`                                                                              | 5 / 8                     | —                         |
+| CLI 真子进程 | `tests/e2e/bot-identity.e2e.test.ts`                                                                                                        | 5 / 5                     | —                         |
+| HTTP L4      | `tests/e2e/bot-rpc-http.e2e.test.ts`                                                                                                        | 1 / 1                     | 真实 serve 子进程         |
+|              | `tests/e2e/ext-rpc-http.e2e.test.ts`                                                                                                        | 1 / 1                     | 既有回归                  |
+|              | `tests/e2e/team-rpc-http.e2e.test.ts`                                                                                                       | 1 / 1                     | 81.86s                    |
+| worktree L4  | `tests/e2e/remove-worktree.e2e.test.ts`                                                                                                     | 1 / 1                     | 39.54s，真绿              |
+|              | 其余既有 worktree e2e（register / idempotent-add / path-normalization / persistence-isolation / protect / unprotect / ext-rpc / team-form） | 12 / 12                   | 既有回归                  |
+| **合计**     | 23 文件                                                                                                                                     | **135 passed / 0 failed** | —                         |
 
 ## 验收点核对
 

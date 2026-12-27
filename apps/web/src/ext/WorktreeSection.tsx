@@ -91,9 +91,14 @@ export function WorktreeSection({ transport }: { readonly transport: ExtTranspor
 
   const toggleProtect = async (record: ExtWorktreeRecord, next: boolean) => {
     try {
-      await action.run(record.path, "worktree.protect", { path: record.path, protected: next }, () => {
-        list.reload();
-      });
+      await action.run(
+        record.path,
+        "worktree.protect",
+        { path: record.path, protected: next },
+        () => {
+          list.reload();
+        },
+      );
     } catch {
       // 失败不刷新：开关仍按旧记录渲染，自动回弹；条目外错误条由 action.error 呈现。
     }
@@ -196,7 +201,9 @@ export function WorktreeSection({ transport }: { readonly transport: ExtTranspor
           <SectionRow key={record.id}>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-1.5 truncate text-sm font-medium">
-                {record.protected ? <Lock className="size-3 shrink-0 text-muted-foreground" /> : null}
+                {record.protected ? (
+                  <Lock className="size-3 shrink-0 text-muted-foreground" />
+                ) : null}
                 <span className="truncate">{record.label}</span>
               </div>
               <div className="truncate text-xs text-muted-foreground">{record.path}</div>
@@ -246,7 +253,9 @@ export function WorktreeSection({ transport }: { readonly transport: ExtTranspor
           <AlertDialogHeader>
             <AlertDialogTitle>删除工作区？</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmTarget ? `将删除登记记录「${confirmTarget.label}」（${confirmTarget.path}）。此操作不可撤销。` : null}
+              {confirmTarget
+                ? `将删除登记记录「${confirmTarget.label}」（${confirmTarget.path}）。此操作不可撤销。`
+                : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
           {dialogError ? <ExtErrorBanner message={dialogError} /> : null}
@@ -272,7 +281,9 @@ export function WorktreeSection({ transport }: { readonly transport: ExtTranspor
       >
         <AlertDialogPopup>
           <AlertDialogHeader>
-            <AlertDialogTitle>{editor?.mode === "edit" ? "编辑工作区" : "新建工作区"}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {editor?.mode === "edit" ? "编辑工作区" : "新建工作区"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
               {editor?.mode === "edit"
                 ? "按路径定位既有工作区，仅更新提交的字段。"

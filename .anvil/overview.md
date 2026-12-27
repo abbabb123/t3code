@@ -98,50 +98,50 @@ updated: 2026-12-28
 
 **技术选型**（每行**必带版本** —— 没写版本号 = 没写完）
 
-| 层 | 选了什么 | 为什么 |
-|---|---|---|
-| 前端 | `React @19.3.0` + `Vite @8.4.0`（vite-plus-core） + `Tailwind CSS @4.3.3` | 沿用上游 `apps/web` 栈，不引第二套构建 / 样式体系；P1–P3 不动前端 |
-| 前端 UI 组件库 | `shadcn/ui`（`@shadcn/lint @0.1.5`；上游 `components.json`：style `base-mira` · baseColor zinc · 图标 lucide） | 上游已在用；新增组件只放 `apps/web/src/ext/`，不引第二套组件库 |
-| 后端 | `TypeScript @6.0.3` + Node @22.16+ + `Effect @4.2.0`（`@effect/platform-node`、`@effect/cli` 同上游版本） | 沿用上游服务端运行时与 Effect 服务模型，不引第二套框架 |
-| 数据库 | 核心主库沿用上游 SQLite @v0.1.17；扩展库用 Node 内置 `node:sqlite @22.16+`（`stateDir/ext/ext.sqlite`） | 与上游同栈、零新增依赖；扩展自有 schema 不进核心迁移链 |
-| 构建 / 部署 | `pnpm @12.26.0` + `Vite @8.4.0` + `vitest`（`vite-plus @1.9.0`） | 沿用上游 workspace 与测试工具链；不新增构建系统 |
-| 第三方服务 | 不适用 | 不接入外部 SaaS / 云服务；全部能力跑在本机 T3 server 与本地文件 |
+| 层             | 选了什么                                                                                                       | 为什么                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 前端           | `React @19.3.0` + `Vite @8.4.0`（vite-plus-core） + `Tailwind CSS @4.3.3`                                      | 沿用上游 `apps/web` 栈，不引第二套构建 / 样式体系；P1–P3 不动前端 |
+| 前端 UI 组件库 | `shadcn/ui`（`@shadcn/lint @0.1.5`；上游 `components.json`：style `base-mira` · baseColor zinc · 图标 lucide） | 上游已在用；新增组件只放 `apps/web/src/ext/`，不引第二套组件库    |
+| 后端           | `TypeScript @6.0.3` + Node @22.16+ + `Effect @4.2.0`（`@effect/platform-node`、`@effect/cli` 同上游版本）      | 沿用上游服务端运行时与 Effect 服务模型，不引第二套框架            |
+| 数据库         | 核心主库沿用上游 SQLite @v0.1.17；扩展库用 Node 内置 `node:sqlite @22.16+`（`stateDir/ext/ext.sqlite`）        | 与上游同栈、零新增依赖；扩展自有 schema 不进核心迁移链            |
+| 构建 / 部署    | `pnpm @12.26.0` + `Vite @8.4.0` + `vitest`（`vite-plus @1.9.0`）                                               | 沿用上游 workspace 与测试工具链；不新增构建系统                   |
+| 第三方服务     | 不适用                                                                                                         | 不接入外部 SaaS / 云服务；全部能力跑在本机 T3 server 与本地文件   |
 
 **关键数据实体**（只写名字 ＋ 一句职责；字段与关系在 `design.md`）
 
-| 实体 | 一句话职责 |
-|---|---|
-| Worktree | worktree 实体：独立 id、路径、所属项目、父子关系、归属与保护位 |
-| Bot | bot 持久身份：配置、自己的家目录与持久记忆归属 |
-| Bot 信箱消息 | bot 收发的消息与状态（待处理 / 已回复 / 已归档），关联原生 thread |
-| 审批项 | 写操作闸门的待审批记录（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区） |
+| 实体          | 一句话职责                                                                                           |
+| ------------- | ---------------------------------------------------------------------------------------------------- |
+| Worktree      | worktree 实体：独立 id、路径、所属项目、父子关系、归属与保护位                                       |
+| Bot           | bot 持久身份：配置、自己的家目录与持久记忆归属                                                       |
+| Bot 信箱消息  | bot 收发的消息与状态（待处理 / 已回复 / 已归档），关联原生 thread                                    |
+| 审批项        | 写操作闸门的待审批记录（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区）                            |
 | Team 角色定义 | 项目内的一份角色 md（name / description / prompt / 工具子集 / 模型 / runtimeMode / interactionMode） |
-| Team 调用 | 一次固定流程：原生 Workflow run + `ext_team_flow` 薄索引，步骤 / 待答 / 结果回读 Workflows |
+| Team 调用     | 一次固定流程：原生 Workflow run + `ext_team_flow` 薄索引，步骤 / 待答 / 结果回读 Workflows           |
 
 **对外接口清单**（名词级：有哪几个口子 ＋ 一句用途；**契约细节在 `design.md`**）
 
-| 口子 | 一句话用途 | 契约详见 |
-|---|---|---|
-| `t3 ext worktree / bot / team` CLI 命令组 | owner 与脚本管理三类能力的命令行入口，经 `binCli` 单点注册 | `.anvil/specs/worktree/design.md`（worktree 命令面） |
-| 扩展自有 RPC 路由 | 客户端与 Web 调扩展能力的 RPC 入口，经 `ext-host` 单点注册 | `.anvil/specs/worktree/design.md`（RPC 方法表与信封） |
-| 核心清理保护位 | 核心清理谓词读扩展保护清单，跳过受保护 worktree | `.anvil/specs/worktree/design.md`（保护清单与清理契约） |
-| `EventSinkV2.stream` | 扩展只读订阅原生 thread / run 事件，用于唤醒与回执 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
-| `OrchestratorV2.dispatch` | 扩展派消息、起临时 thread、传工具覆盖等原生写入口 | 阶段二认域后落 `.anvil/specs/<域>/design.md` |
+| 口子                                      | 一句话用途                                                 | 契约详见                                                |
+| ----------------------------------------- | ---------------------------------------------------------- | ------------------------------------------------------- |
+| `t3 ext worktree / bot / team` CLI 命令组 | owner 与脚本管理三类能力的命令行入口，经 `binCli` 单点注册 | `.anvil/specs/worktree/design.md`（worktree 命令面）    |
+| 扩展自有 RPC 路由                         | 客户端与 Web 调扩展能力的 RPC 入口，经 `ext-host` 单点注册 | `.anvil/specs/worktree/design.md`（RPC 方法表与信封）   |
+| 核心清理保护位                            | 核心清理谓词读扩展保护清单，跳过受保护 worktree            | `.anvil/specs/worktree/design.md`（保护清单与清理契约） |
+| `EventSinkV2.stream`                      | 扩展只读订阅原生 thread / run 事件，用于唤醒与回执         | 阶段二认域后落 `.anvil/specs/<域>/design.md`            |
+| `OrchestratorV2.dispatch`                 | 扩展派消息、起临时 thread、传工具覆盖等原生写入口          | 阶段二认域后落 `.anvil/specs/<域>/design.md`            |
 
 > **改这张表 = 改架构** —— 同批必须更新该域 `design.md` 模块表；只有这里改了、`design.md` 没动，就是架构静默漂移（本文件不拦提交，靠验收节点对账）。
 
 **模块边界草图**（5–9 个模块名 ＋ 一句职责；细表与接口签名在 `design.md`）
 
-| 模块 | 一句话职责 |
-|---|---|
-| `worktree` | worktree 业务域：实体管理、父子 / 归属 / 保护位与清理保护语义；内部按 domain → store → service 单向分层 |
-| `bot` | bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层 |
-| `team` | team 业务域（单轨 Workflows）：角色 md v2 解析、固定流程启动、`ext_team_flow` 薄索引与 Workflows 投影；宿主适配 `teamFlowHost` 只读核心 `Workflows` 服务，核心 0 改动 |
-| `ext-store` | 扩展库基础件：`ext.sqlite` 连接、建表、低层读写与受保护清单派生，不承载业务语义 |
-| `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证 / scope / params 校验 / 方法分发与错误映射，业务规则走各扩展 service，不直读写 store |
-| `core-bridge` | 只经核心公开面（`EventSinkV2.stream` / `OrchestratorV2.dispatch`）对接的适配层，隔离核心类型 |
-| `ext-cli` | CLI 命令树薄接线（`apps/server/src/ext/`），不承载业务逻辑 |
-| `ext-web` | P4 前端入口（侧栏三分区与 thread 标记，`apps/web/src/ext/`），只走 RPC |
+| 模块          | 一句话职责                                                                                                                                                            |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `worktree`    | worktree 业务域：实体管理、父子 / 归属 / 保护位与清理保护语义；内部按 domain → store → service 单向分层                                                               |
+| `bot`         | bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层                                                                                            |
+| `team`        | team 业务域（单轨 Workflows）：角色 md v2 解析、固定流程启动、`ext_team_flow` 薄索引与 Workflows 投影；宿主适配 `teamFlowHost` 只读核心 `Workflows` 服务，核心 0 改动 |
+| `ext-store`   | 扩展库基础件：`ext.sqlite` 连接、建表、低层读写与受保护清单派生，不承载业务语义                                                                                       |
+| `ext-host`    | 扩展 RPC 单端点 `POST /ext/rpc`：认证 / scope / params 校验 / 方法分发与错误映射，业务规则走各扩展 service，不直读写 store                                            |
+| `core-bridge` | 只经核心公开面（`EventSinkV2.stream` / `OrchestratorV2.dispatch`）对接的适配层，隔离核心类型                                                                          |
+| `ext-cli`     | CLI 命令树薄接线（`apps/server/src/ext/`），不承载业务逻辑                                                                                                            |
+| `ext-web`     | P4 前端入口（侧栏三分区与 thread 标记，`apps/web/src/ext/`），只走 RPC                                                                                                |
 
 **保护位数据流**：`ext.sqlite` 是保护位唯一真源；每次 `protect / unprotect / rm` 后由 `ext-store` 原子重写派生清单 `<stateDir>/ext/protected-worktrees.txt`，核心清理只读该清单、不回写；清单缺失或为空等价于无保护，行为与上游一致。
 
@@ -149,40 +149,40 @@ updated: 2026-12-28
 
 > **改这一章 = 改决策** —— 同批必须有 `decisions/` 的对应记录（这里只写结论一行，论据在那）；只改这里、ADR 没动 = 决策没留痕（本文件不拦提交，靠验收节点对账）。
 
-| 决策 | 选择 | 为什么 | 放弃了什么 |
-|---|---|---|---|
-| 跟随上游的方式（0001） | `main` 镜像上游；`fork/main` 单提交 rebase 到最新 stable tag；核心改动 ≤5 文件 / ≤200 行 | 冲突债最小、自家 diff 永远只有一层可审可回滚 | 放弃 merge upstream、直接改核心不设预算、跟 nightly、核心写 bot / team 分支（见 `decisions/0001-fork-track-upstream-and-core-budget.md`） |
-| 扩展数据与边界（0002） | 扩展独立成包、独立库 `stateDir/ext/ext.sqlite`，只走核心公开面，核心只留清理保护位 | 避开核心迁移编号与 schema 冲突，跟版不改核心 | 放弃改核心 schema、靠共享 worktree 规则绕开保护位、provider 插件、直写核心库（见 `decisions/0002-extension-package-and-independent-store.md`） |
-| 扩展代码怎么组织（0003） | 按业务域垂直切：`worktree` / `bot` / `team` 各含 domain → store → service；公共底座 `ext-store` / `ext-host` / `core-bridge` / `ext-cli` / `ext-web` | 单域改动集中、接口面窄、加能力不扩散；公共底座只做技术件 | 放弃按技术层横切（domain / store / server 各一层）：每加一个能力要同时改四处、扩散面大（见 `decisions/0003-ext-vertical-modules.md`） |
-| 技术栈（0004） | 原有的一律复用上游：Node @22.16+、`Effect @4.2.0`、`pnpm @12.26.0`、`Vite @8.4.0`；新增存储用 Node 内置 `node:sqlite` | 与上游同栈、零新增依赖，跟随上游不用维护第二套工具链 | 放弃引入 ORM、第二套 Web 框架或独立数据库服务：多一套依赖与迁移体系，跟版冲突与运维成本都上升（见 `decisions/0004-reuse-upstream-stack.md`） |
-| fork 自带工具计哪里（0005） | `hooks/` 纳入自家白名单，不计核心改动预算；核心预算只算上游原有文件 | `hooks/commit-msg` 是本 fork 自带的提交闸（672 行），不是核心业务代码；不纳白名单会让预算闸把自家工具算成核心、每次误报超支 | 放弃把 hooks 算核心（会让核心预算恒超 200 行、闸失效）；放弃把提交闸移出仓库（失去团队统一入口与自包含，见 `decisions/0005-hooks-are-fork-tooling.md`） |
-| fork 自建测试目录计哪里（0006） | `tests/` 纳入自家白名单，不计核心改动预算；核心预算仍只算上游原有文件 | 上游 `v0.1.17` 没有根 `tests/` 目录，L4 测试放在这里不与上游冲突、也不参与产品运行时；不纳白名单会把 11 个测试文件误算成核心改动 | 放弃把 `tests/` 算核心（预算闸恒误报）；放弃把 E2E 塞进产品源码目录躲统计（混淆分层与写域，见 `decisions/0006-fork-tests-outside-core-budget.md`） |
+| 决策                            | 选择                                                                                                                                                 | 为什么                                                                                                                           | 放弃了什么                                                                                                                                              |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 跟随上游的方式（0001）          | `main` 镜像上游；`fork/main` 单提交 rebase 到最新 stable tag；核心改动 ≤5 文件 / ≤200 行                                                             | 冲突债最小、自家 diff 永远只有一层可审可回滚                                                                                     | 放弃 merge upstream、直接改核心不设预算、跟 nightly、核心写 bot / team 分支（见 `decisions/0001-fork-track-upstream-and-core-budget.md`）               |
+| 扩展数据与边界（0002）          | 扩展独立成包、独立库 `stateDir/ext/ext.sqlite`，只走核心公开面，核心只留清理保护位                                                                   | 避开核心迁移编号与 schema 冲突，跟版不改核心                                                                                     | 放弃改核心 schema、靠共享 worktree 规则绕开保护位、provider 插件、直写核心库（见 `decisions/0002-extension-package-and-independent-store.md`）          |
+| 扩展代码怎么组织（0003）        | 按业务域垂直切：`worktree` / `bot` / `team` 各含 domain → store → service；公共底座 `ext-store` / `ext-host` / `core-bridge` / `ext-cli` / `ext-web` | 单域改动集中、接口面窄、加能力不扩散；公共底座只做技术件                                                                         | 放弃按技术层横切（domain / store / server 各一层）：每加一个能力要同时改四处、扩散面大（见 `decisions/0003-ext-vertical-modules.md`）                   |
+| 技术栈（0004）                  | 原有的一律复用上游：Node @22.16+、`Effect @4.2.0`、`pnpm @12.26.0`、`Vite @8.4.0`；新增存储用 Node 内置 `node:sqlite`                                | 与上游同栈、零新增依赖，跟随上游不用维护第二套工具链                                                                             | 放弃引入 ORM、第二套 Web 框架或独立数据库服务：多一套依赖与迁移体系，跟版冲突与运维成本都上升（见 `decisions/0004-reuse-upstream-stack.md`）            |
+| fork 自带工具计哪里（0005）     | `hooks/` 纳入自家白名单，不计核心改动预算；核心预算只算上游原有文件                                                                                  | `hooks/commit-msg` 是本 fork 自带的提交闸（672 行），不是核心业务代码；不纳白名单会让预算闸把自家工具算成核心、每次误报超支      | 放弃把 hooks 算核心（会让核心预算恒超 200 行、闸失效）；放弃把提交闸移出仓库（失去团队统一入口与自包含，见 `decisions/0005-hooks-are-fork-tooling.md`） |
+| fork 自建测试目录计哪里（0006） | `tests/` 纳入自家白名单，不计核心改动预算；核心预算仍只算上游原有文件                                                                                | 上游 `v0.1.17` 没有根 `tests/` 目录，L4 测试放在这里不与上游冲突、也不参与产品运行时；不纳白名单会把 11 个测试文件误算成核心改动 | 放弃把 `tests/` 算核心（预算闸恒误报）；放弃把 E2E 塞进产品源码目录躲统计（混淆分层与写域，见 `decisions/0006-fork-tests-outside-core-budget.md`）      |
 
 ## 8 里程碑
 
-| 期 | 终点（做到什么算这期完了） | 状态 |
-|---|---|---|
-| P1 | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | worktree 切片已完成（CLI / RPC 建改父子归属保护位、清理保护位、真实 server 端到端已验）；fork 同步链路待上游 stable tag 实跑 rebase |
-| P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 切片完成：r11 真 serve 成功链路 L4 PASS（唤醒 → 核心真实执行 → 终态回执写回信箱，回复文本非空且非 `"completed"`）；503 已修、订阅先记基线、首条终态退订、CLI 显式拒绝、回执幂等；退订/PubSub 订阅回收有直接断言 |
-| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用按固定流程起原生 Workflow run，状态 / 待答 / 暂停恢复走原生 Workflows | r12 单轨改版：角色 md v2 + 固定流程 `team-feature-dev` + `ext_team_flow` 薄索引 + 4 个 RPC（team.roles / team.flow.form / list / get）+ Web 团队流程分区 + CLI；旧手工编队下线；真 serve e2e 5 用例、真 Chromium 14 用例、进程内/单元 187 用例全绿；核心 0 改动 |
-| P4 | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用 | 最小可验收切片 + 真浏览器验证：mbpm2 真 app 页面 10 步 PASS（`P4_BROWSER_OK`，0 console/page error，三张截图）；`SectionPanel` empty 态渲染 children 修复已合入；单元+SSR 22 passed |
+| 期  | 终点（做到什么算这期完了）                                                                                                                                                          | 状态                                                                                                                                                                                                                                                            |
+| --- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| P1  | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | worktree 切片已完成（CLI / RPC 建改父子归属保护位、清理保护位、真实 server 端到端已验）；fork 同步链路待上游 stable tag 实跑 rebase                                                                                                                             |
+| P2  | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列                                                                                        | 切片完成：r11 真 serve 成功链路 L4 PASS（唤醒 → 核心真实执行 → 终态回执写回信箱，回复文本非空且非 `"completed"`）；503 已修、订阅先记基线、首条终态退订、CLI 显式拒绝、回执幂等；退订/PubSub 订阅回收有直接断言                                                 |
+| P3  | agent team 随叫随到：项目内角色 md 可解析；一次调用按固定流程起原生 Workflow run，状态 / 待答 / 暂停恢复走原生 Workflows                                                            | r12 单轨改版：角色 md v2 + 固定流程 `team-feature-dev` + `ext_team_flow` 薄索引 + 4 个 RPC（team.roles / team.flow.form / list / get）+ Web 团队流程分区 + CLI；旧手工编队下线；真 serve e2e 5 用例、真 Chromium 14 用例、进程内/单元 187 用例全绿；核心 0 改动 |
+| P4  | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用                                                                                         | 最小可验收切片 + 真浏览器验证：mbpm2 真 app 页面 10 步 PASS（`P4_BROWSER_OK`，0 console/page error，三张截图）；`SectionPanel` empty 态渲染 children 修复已合入；单元+SSR 22 passed                                                                             |
 
 ## 9 风险与开口项
 
-| 类型 | 内容 | 处置 |
-|---|---|---|
-| 风险 | 上游 stable tag 更新触碰到核心触点，rebase 产生冲突 | `fork/sync.sh` 每次同步跑 range-diff 与核心预算闸；核心改动先登记 `fork/core-touches.md`，超预算即停手重议 |
-| 风险 | 扩展 RPC 路由、CLI 注册点仍会碰核心文件 | 只在预算内单点注册、不写业务；超过 ≤5 文件 / ≤200 行即停下改用公开面 |
-| 风险 | 云主机 `effect-tsgo` 全量类型检查在 4GB 内存 OOM | 平台包已补入会话工作区（未改全局）；改用 `--singleThreaded --checkers 1` 定向检查，新代码无 TS 错误；全量仍受内存阻断，如实记入第 5 章「待验」，另见既有基线错误 |
-| 风险 | 云主机沙箱不长期保留、且无 GitHub 凭据 | 改完立即本地提交，导出补丁回 mini `git am` 后推送 `fork/main` |
-| 开口项 | P1–P3 是否挂 T3 原生 MCP 工具 | 暂不挂（会多改 3 个核心文件、超预算）；留作后继单点注册能力，单独评估 |
-| 开口项 | P4 界面的具体范围（侧栏分区内的字段与 thread 标记细表） | 阶段二认域时按 `DESIGN.md` 第 4、5 节展开，不在阶段一细化 |
-| 开口项 | 类型检查工具链补齐方式（修 linux 平台二进制 / 换检查入口） | 平台二进制已在会话工作区可用；全量受 4GB 内存阻断，待 maintainer 在更大内存环境补跑全量 |
-| 开口项 | `bot.update` 仅 RPC 暴露，CLI 无 update 子命令 | 留后继补齐或保持 RPC-only |
-| 开口项 | 订阅回放范围与 TTL | 保留 unbounded 流 + threadId 过滤取舍（不背压旧语义，代码注释说明）；核心 run 永不终态时订阅长挂属旧版遗留 |
-| 开口项 | team 扫描循环 release 路径黑盒断言 / 间隔环境变量类型化配置 | 挂载处 `acquireRelease` + `stop()` 已实现且 `stop()` 后不再扫描有单测；进程释放级黑盒断言与类型化配置留后继 |
-| 开口项 | P4 浏览器交互 e2e 纳入仓库 | mbpm2 真浏览器 10 步已 PASS 并留证（脚本/截图在 `output/batch3/p4-evidence-mbpm2/`）；vm 的 Vitest browser 会话仍连接超时（环境限制），仓库内自动化待环境可用后补 |
-| 开口项 | 真实付费 provider 跑通 | 本轮 L4 使用 dev-replay 真 provider 进程；真实付费模型环境待有凭证时补跑 |
+| 类型   | 内容                                                        | 处置                                                                                                                                                              |
+| ------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 风险   | 上游 stable tag 更新触碰到核心触点，rebase 产生冲突         | `fork/sync.sh` 每次同步跑 range-diff 与核心预算闸；核心改动先登记 `fork/core-touches.md`，超预算即停手重议                                                        |
+| 风险   | 扩展 RPC 路由、CLI 注册点仍会碰核心文件                     | 只在预算内单点注册、不写业务；超过 ≤5 文件 / ≤200 行即停下改用公开面                                                                                              |
+| 风险   | 云主机 `effect-tsgo` 全量类型检查在 4GB 内存 OOM            | 平台包已补入会话工作区（未改全局）；改用 `--singleThreaded --checkers 1` 定向检查，新代码无 TS 错误；全量仍受内存阻断，如实记入第 5 章「待验」，另见既有基线错误  |
+| 风险   | 云主机沙箱不长期保留、且无 GitHub 凭据                      | 改完立即本地提交，导出补丁回 mini `git am` 后推送 `fork/main`                                                                                                     |
+| 开口项 | P1–P3 是否挂 T3 原生 MCP 工具                               | 暂不挂（会多改 3 个核心文件、超预算）；留作后继单点注册能力，单独评估                                                                                             |
+| 开口项 | P4 界面的具体范围（侧栏分区内的字段与 thread 标记细表）     | 阶段二认域时按 `DESIGN.md` 第 4、5 节展开，不在阶段一细化                                                                                                         |
+| 开口项 | 类型检查工具链补齐方式（修 linux 平台二进制 / 换检查入口）  | 平台二进制已在会话工作区可用；全量受 4GB 内存阻断，待 maintainer 在更大内存环境补跑全量                                                                           |
+| 开口项 | `bot.update` 仅 RPC 暴露，CLI 无 update 子命令              | 留后继补齐或保持 RPC-only                                                                                                                                         |
+| 开口项 | 订阅回放范围与 TTL                                          | 保留 unbounded 流 + threadId 过滤取舍（不背压旧语义，代码注释说明）；核心 run 永不终态时订阅长挂属旧版遗留                                                        |
+| 开口项 | team 扫描循环 release 路径黑盒断言 / 间隔环境变量类型化配置 | 挂载处 `acquireRelease` + `stop()` 已实现且 `stop()` 后不再扫描有单测；进程释放级黑盒断言与类型化配置留后继                                                       |
+| 开口项 | P4 浏览器交互 e2e 纳入仓库                                  | mbpm2 真浏览器 10 步已 PASS 并留证（脚本/截图在 `output/batch3/p4-evidence-mbpm2/`）；vm 的 Vitest browser 会话仍连接超时（环境限制），仓库内自动化待环境可用后补 |
+| 开口项 | 真实付费 provider 跑通                                      | 本轮 L4 使用 dev-replay 真 provider 进程；真实付费模型环境待有凭证时补跑                                                                                          |
 
 **对既有判据与文件的影响**
 
@@ -194,26 +194,26 @@ updated: 2026-12-28
 
 **解决程度**
 
-| 要求 | 程度 | 说明 |
-|---|---|---|
-| 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
-| worktree 一等公民 | 完整 | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`） |
-| bot 一等公民 | 完整（切片内） | 身份 / 家目录 / 记忆 / 信箱 / 审批闸门 + 唤醒桥接；r11 真 serve L4 成功闭环（唤醒 → 核心执行 → 终态回执写回）PASS | 
-| agent team | 完整（单轨 Workflows） | 角色 md v2 + 固定流程 `team-feature-dev` + 原生 Workflows 编排 + `ext_team_flow` 薄索引 + Web/CLI 入口（r12）；旧任务板 / worker / 扫描 / teamCore 下线；真 serve e2e 5 passed、真 Chromium 14 passed、单元/进程内 188 passed |
-| Web 入口（P4） | 可验收 | `apps/web/src/ext/**` 三分区 + 审批队列 + 团队调用 + thread 标记；mbpm2 真浏览器 10 步 PASS（`P4_BROWSER_OK`），单元/SSR 22 passed；核心挂接 2 行 |
+| 要求                   | 程度                   | 说明                                                                                                                                                                                                                          |
+| ---------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 跟随上游骨架与核心预算 | 部分（待实跑）         | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase                                                                              |
+| worktree 一等公民      | 完整                   | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`）                                                                                                                          |
+| bot 一等公民           | 完整（切片内）         | 身份 / 家目录 / 记忆 / 信箱 / 审批闸门 + 唤醒桥接；r11 真 serve L4 成功闭环（唤醒 → 核心执行 → 终态回执写回）PASS                                                                                                             |
+| agent team             | 完整（单轨 Workflows） | 角色 md v2 + 固定流程 `team-feature-dev` + 原生 Workflows 编排 + `ext_team_flow` 薄索引 + Web/CLI 入口（r12）；旧任务板 / worker / 扫描 / teamCore 下线；真 serve e2e 5 passed、真 Chromium 14 passed、单元/进程内 188 passed |
+| Web 入口（P4）         | 可验收                 | `apps/web/src/ext/**` 三分区 + 审批队列 + 团队调用 + thread 标记；mbpm2 真浏览器 10 步 PASS（`P4_BROWSER_OK`），单元/SSR 22 passed；核心挂接 2 行                                                                             |
 
 **砍到不能再砍**
 
-| 保留项 | 不写它，多久静默出一次错 |
-|---|---|
-| worktree 清理保护位 | 下次自动清理就误删受保护 worktree |
-| 独立 `ext.sqlite` + 白名单预算闸 | 每次跟上游 rebase 都会在迁移编号与核心改动上冲突；超预算无人拦 |
-| 保护位真源与派生清单约定 | 两处表示漂移后，清理误删或保护失效 |
-| 白名单含 `hooks/`（决策 0005） | 每次同步预算闸都误报 4 文件 / 705 行，闸失效 |
-| 白名单含 `tests/`（决策 0006） | 每次同步预算闸把 fork 自建 L4 测试误算成核心改动，报 15 文件 / 601 行，闸失效 |
-| 审批队列 | bot 第一次执行破坏性写操作就无闸门直接生效 |
-| 角色 md + 固定流程（原生 Workflows） | team 退化成一次性拼 thread，失败无人升级 |
-| 5 条关键交互原则 + `DESIGN.md` | P4 界面各自造风格，验收无统一基准 |
+| 保留项                               | 不写它，多久静默出一次错                                                      |
+| ------------------------------------ | ----------------------------------------------------------------------------- |
+| worktree 清理保护位                  | 下次自动清理就误删受保护 worktree                                             |
+| 独立 `ext.sqlite` + 白名单预算闸     | 每次跟上游 rebase 都会在迁移编号与核心改动上冲突；超预算无人拦                |
+| 保护位真源与派生清单约定             | 两处表示漂移后，清理误删或保护失效                                            |
+| 白名单含 `hooks/`（决策 0005）       | 每次同步预算闸都误报 4 文件 / 705 行，闸失效                                  |
+| 白名单含 `tests/`（决策 0006）       | 每次同步预算闸把 fork 自建 L4 测试误算成核心改动，报 15 文件 / 601 行，闸失效 |
+| 审批队列                             | bot 第一次执行破坏性写操作就无闸门直接生效                                    |
+| 角色 md + 固定流程（原生 Workflows） | team 退化成一次性拼 thread，失败无人升级                                      |
+| 5 条关键交互原则 + `DESIGN.md`       | P4 界面各自造风格，验收无统一基准                                             |
 
 ## 10 变更记录
 

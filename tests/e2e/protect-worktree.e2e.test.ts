@@ -5,12 +5,19 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
 
-import { makeBaseDir, protectionManifest, removeBaseDir, runExtWorktree } from "../helpers/extCliHelper.ts";
+import {
+  makeBaseDir,
+  protectionManifest,
+  removeBaseDir,
+  runExtWorktree,
+} from "../helpers/extCliHelper.ts";
 
 describe("ext worktree protect (real subprocess)", () => {
   it("protect marks the record protected and writes the path into the protection manifest", () => {
     const baseDir = makeBaseDir();
-    const wtDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-"));
+    const wtDir = NodeFS.realpathSync(
+      NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-e2e-wt-")),
+    );
     try {
       const added = runExtWorktree(["add", wtDir], baseDir);
       expect(added.exit).toBe(0);

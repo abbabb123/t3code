@@ -7,18 +7,22 @@ import { Badge } from "~/components/ui/badge";
 
 export type ExtTone = "info" | "success" | "danger" | "warning" | "muted";
 
-const TONE_VARIANT: Record<
-  ExtTone,
-  "info" | "success" | "destructive" | "warning" | "secondary"
-> = {
-  info: "info",
-  success: "success",
-  danger: "destructive",
-  warning: "warning",
-  muted: "secondary",
-};
+const TONE_VARIANT: Record<ExtTone, "info" | "success" | "destructive" | "warning" | "secondary"> =
+  {
+    info: "info",
+    success: "success",
+    danger: "destructive",
+    warning: "warning",
+    muted: "secondary",
+  };
 
-export function ExtStatusBadge({ tone, label }: { readonly tone: ExtTone; readonly label: string }) {
+export function ExtStatusBadge({
+  tone,
+  label,
+}: {
+  readonly tone: ExtTone;
+  readonly label: string;
+}) {
   return (
     <Badge size="sm" variant={TONE_VARIANT[tone]}>
       {label}

@@ -83,9 +83,10 @@ function mapQuestionRequest(request: unknown): Pick<TeamFlowQuestion, "title" | 
   }
   const record = request as Record<string, unknown>;
   const title = typeof record.title === "string" ? record.title : null;
-  const choices = Array.isArray(record.choices) && record.choices.every((choice) => typeof choice === "string")
-    ? (record.choices as ReadonlyArray<string>)
-    : [];
+  const choices =
+    Array.isArray(record.choices) && record.choices.every((choice) => typeof choice === "string")
+      ? (record.choices as ReadonlyArray<string>)
+      : [];
   return { title, choices };
 }
 

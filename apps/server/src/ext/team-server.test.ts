@@ -114,8 +114,7 @@ function makeFakeWorkflows(store: FakeStore): Workflows.Workflows {
       }
       return { run, steps: [], references: [], questions: store.questions.get(runId) ?? [] };
     });
-  const list: typeof Workflows.disabled.list = () =>
-    Effect.sync(() => [...store.runs.values()]);
+  const list: typeof Workflows.disabled.list = () => Effect.sync(() => [...store.runs.values()]);
   const questions: Effect.Effect<ReadonlyArray<WorkflowQuestion>> = Effect.sync(() =>
     [...store.questions.entries()].flatMap(([runId, list]) =>
       list.map((question) => ({ ...question, runId })),
@@ -170,12 +169,7 @@ interface RpcFailure {
   readonly error: { readonly code: string; readonly message: string };
 }
 
-function rpcPost(
-  client: HttpClient.HttpClient,
-  baseUrl: string,
-  token: string,
-  body: unknown,
-) {
+function rpcPost(client: HttpClient.HttpClient, baseUrl: string, token: string, body: unknown) {
   const request = HttpClientRequest.post("/ext/rpc").pipe(
     HttpClientRequest.setHeaders({ authorization: `Bearer ${token ?? ""}` }),
     HttpClientRequest.setBody(HttpBody.text(JSON.stringify(body), "application/json")),
@@ -210,7 +204,8 @@ function formBody(
   };
 }
 
-it.effect("form 200：索引落库，get 按 teamId 回读，list 含该流程", () => Effect.gen(function* () {
+it.effect("form 200：索引落库，get 按 teamId 回读，list 含该流程", () =>
+  Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(makeFakeWorkflows(store));
     const projectDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-roles-"));
@@ -227,24 +222,35 @@ it.effect("form 200：索引落库，get 按 teamId 回读，list 含该流程",
     expect(view.teamId.length).toBeGreaterThan(0);
     expect(view.runId).toBe("run-1");
 
-    const byTeamId = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.get", params: { id: view.teamId } });
+    const byTeamId = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.get",
+      params: { id: view.teamId },
+    });
     expect(byTeamId.status).toBe(200);
     const byTeam = (yield* byTeamId.json) as RpcSuccess;
     expect((byTeam.result as { runId: string }).runId).toBe(view.runId);
 
-    const byRunId = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.get", params: { id: view.runId } });
+    const byRunId = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.get",
+      params: { id: view.runId },
+    });
     expect(byRunId.status).toBe(200);
     const byRun = (yield* byRunId.json) as RpcSuccess;
     expect((byRun.result as { teamId: string }).teamId).toBe(view.teamId);
 
-    const list = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
+    const list = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.list",
+      params: {},
+    });
     expect(list.status).toBe(200);
     const listBody = (yield* list.json) as RpcSuccess;
     const teams = (listBody.result as { teams: ReadonlyArray<{ teamId: string }> }).teams;
     expect(teams.map((team) => team.teamId)).toContain(view.teamId);
-  }));
+  }),
+);
 
-it.effect("同 idempotencyKey 重复 form 返回同一 run", () => Effect.gen(function* () {
+it.effect("同 idempotencyKey 重复 form 返回同一 run", () =>
+  Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(makeFakeWorkflows(store));
     const projectDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-roles-"));
@@ -254,15 +260,26 @@ it.effect("同 idempotencyKey 重复 form 返回同一 run", () => Effect.gen(fu
     const token = (yield* tokenOf(env.auth)).token;
     const roles = { planner: "planner", builder: "builder", reviewer: "reviewer" };
 
-    const first = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, roles, { idempotencyKey: "key-1" }));
+    const first = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, roles, { idempotencyKey: "key-1" }),
+    );
     const firstView = (yield* first.json) as RpcSuccess;
-    const second = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, roles, { idempotencyKey: "key-1" }));
+    const second = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, roles, { idempotencyKey: "key-1" }),
+    );
     const secondView = (yield* second.json) as RpcSuccess;
     expect((secondView.result as { runId: string }).runId).toBe(
       (firstView.result as { runId: string }).runId,
     );
     expect(store.byKey.size).toBe(1);
-  }));
+  }),
+);
 
 // 运行时的 Workflows 服务是动态代理：每次调用转发给当前生效的服务（开 → 引擎，关 → off），
 // 对象恒等 `!== Workflows.off`。这里复刻同形状的转发壳，防止 `service === Workflows.off` 式判定回归。
@@ -287,66 +304,109 @@ function makeThreeRoles(): string {
   return projectDir;
 }
 
-it.effect("Workflows.off：form / list / get 均 400 workflows_disabled", () => Effect.gen(function* () {
+it.effect("Workflows.off：form / list / get 均 400 workflows_disabled", () =>
+  Effect.gen(function* () {
     const env = yield* serveExtRpc(Workflows.off);
     const token = (yield* tokenOf(env.auth)).token;
     const projectDir = makeThreeRoles();
-    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, DISABLED_ROLES));
+    const form = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, DISABLED_ROLES),
+    );
     expect(form.status).toBe(400);
     const formErr = (yield* form.json) as RpcFailure;
     expect(formErr.error.code).toBe("workflows_disabled");
 
-    const list = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
+    const list = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.list",
+      params: {},
+    });
     expect(list.status).toBe(400);
     const listErr = (yield* list.json) as RpcFailure;
     expect(listErr.error.code).toBe("workflows_disabled");
 
     // 关闭态 get 未知 id 也是 400 workflows_disabled（不得先落到 404 team_flow_not_found）。
-    const got = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.get", params: { id: "tm_missing" } });
+    const got = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.get",
+      params: { id: "tm_missing" },
+    });
     expect(got.status).toBe(400);
     const gotErr = (yield* got.json) as RpcFailure;
     expect(gotErr.error.code).toBe("workflows_disabled");
-  }));
+  }),
+);
 
-it.effect("Workflows 动态代理（!== Workflows.off）关闭态：form / list / get 仍 400 workflows_disabled", () => Effect.gen(function* () {
-    const env = yield* serveExtRpc(delegatingWorkflows(Workflows.off));
-    const token = (yield* tokenOf(env.auth)).token;
-    const projectDir = makeThreeRoles();
-    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, DISABLED_ROLES));
-    expect(form.status).toBe(400);
-    expect(((yield* form.json) as RpcFailure).error.code).toBe("workflows_disabled");
+it.effect(
+  "Workflows 动态代理（!== Workflows.off）关闭态：form / list / get 仍 400 workflows_disabled",
+  () =>
+    Effect.gen(function* () {
+      const env = yield* serveExtRpc(delegatingWorkflows(Workflows.off));
+      const token = (yield* tokenOf(env.auth)).token;
+      const projectDir = makeThreeRoles();
+      const form = yield* rpcPost(
+        env.client,
+        env.baseUrl,
+        token,
+        formBody(projectDir, DISABLED_ROLES),
+      );
+      expect(form.status).toBe(400);
+      expect(((yield* form.json) as RpcFailure).error.code).toBe("workflows_disabled");
 
-    const list = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
-    expect(list.status).toBe(400);
-    expect(((yield* list.json) as RpcFailure).error.code).toBe("workflows_disabled");
+      const list = yield* rpcPost(env.client, env.baseUrl, token, {
+        method: "team.flow.list",
+        params: {},
+      });
+      expect(list.status).toBe(400);
+      expect(((yield* list.json) as RpcFailure).error.code).toBe("workflows_disabled");
 
-    const got = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.get", params: { id: "tm_missing" } });
-    expect(got.status).toBe(400);
-    expect(((yield* got.json) as RpcFailure).error.code).toBe("workflows_disabled");
-  }));
+      const got = yield* rpcPost(env.client, env.baseUrl, token, {
+        method: "team.flow.get",
+        params: { id: "tm_missing" },
+      });
+      expect(got.status).toBe(400);
+      expect(((yield* got.json) as RpcFailure).error.code).toBe("workflows_disabled");
+    }),
+);
 
-it.effect("Workflows 动态代理（开启态）：form / list / get 正常走转发", () => Effect.gen(function* () {
+it.effect("Workflows 动态代理（开启态）：form / list / get 正常走转发", () =>
+  Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(delegatingWorkflows(makeFakeWorkflows(store)));
     const token = (yield* tokenOf(env.auth)).token;
     const projectDir = makeThreeRoles();
-    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, DISABLED_ROLES));
+    const form = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, DISABLED_ROLES),
+    );
     expect(form.status).toBe(200);
     const view = ((yield* form.json) as RpcSuccess).result as { teamId: string };
 
-    const got = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.get", params: { id: view.teamId } });
+    const got = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.get",
+      params: { id: view.teamId },
+    });
     expect(got.status).toBe(200);
-    const list = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
+    const list = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.list",
+      params: {},
+    });
     expect(list.status).toBe(200);
     const listBody = (yield* list.json) as RpcSuccess;
     const teams = (listBody.result as { teams: ReadonlyArray<{ teamId: string }> }).teams;
     expect(teams.map((team) => team.teamId)).toContain(view.teamId);
-  }));
+  }),
+);
 
-it.effect("未注册工作流：form 404 team_flow_not_registered", () => Effect.gen(function* () {
+it.effect("未注册工作流：form 404 team_flow_not_registered", () =>
+  Effect.gen(function* () {
     const workflows: Workflows.Workflows = {
       ...Workflows.disabled,
-      start: () => Effect.fail(new Workflows.WorkflowNotRegisteredError({ workflow: "team-feature-dev" })),
+      start: () =>
+        Effect.fail(new Workflows.WorkflowNotRegisteredError({ workflow: "team-feature-dev" })),
     };
     const env = yield* serveExtRpc(workflows);
     const projectDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-roles-"));
@@ -354,47 +414,72 @@ it.effect("未注册工作流：form 404 team_flow_not_registered", () => Effect
     makeRoleFile(NodePath.join(projectDir, ".t3", "team", "roles"), "builder", "Builder");
     makeRoleFile(NodePath.join(projectDir, ".t3", "team", "roles"), "reviewer", "Reviewer");
     const token = (yield* tokenOf(env.auth)).token;
-    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, {
-      planner: "planner",
-      builder: "builder",
-      reviewer: "reviewer",
-    }));
+    const form = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, {
+        planner: "planner",
+        builder: "builder",
+        reviewer: "reviewer",
+      }),
+    );
     expect(form.status).toBe(404);
     const err = (yield* form.json) as RpcFailure;
     expect(err.error.code).toBe("team_flow_not_registered");
-  }));
+  }),
+);
 
-it.effect("启动通用失败：form 502 team_flow_start_failed（非 OFF / 非未注册）", () => Effect.gen(function* () {
+it.effect("启动通用失败：form 502 team_flow_start_failed（非 OFF / 非未注册）", () =>
+  Effect.gen(function* () {
     const workflows: Workflows.Workflows = {
       ...Workflows.disabled,
-      start: () => Effect.fail(new Workflows.WorkflowInputError({ problem: "workflow engine refused the run" })),
+      start: () =>
+        Effect.fail(
+          new Workflows.WorkflowInputError({ problem: "workflow engine refused the run" }),
+        ),
     };
     const env = yield* serveExtRpc(workflows);
     const projectDir = makeThreeRoles();
     const token = (yield* tokenOf(env.auth)).token;
-    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, DISABLED_ROLES));
+    const form = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, DISABLED_ROLES),
+    );
     expect(form.status).toBe(502);
     const err = (yield* form.json) as RpcFailure;
     expect(err.error.code).toBe("team_flow_start_failed");
     expect(err.error.message).toContain("workflow engine refused the run");
     // 启动失败不得落任何薄索引（list 仍为空）。
-    const store = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
+    const store = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.list",
+      params: {},
+    });
     expect(store.status).toBe(200);
     const listBody = (yield* store.json) as RpcSuccess;
     expect((listBody.result as { teams: ReadonlyArray<unknown> }).teams).toHaveLength(0);
-  }));
+  }),
+);
 
-it.effect("未知 id：get 404 team_flow_not_found", () => Effect.gen(function* () {
+it.effect("未知 id：get 404 team_flow_not_found", () =>
+  Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(makeFakeWorkflows(store));
     const token = (yield* tokenOf(env.auth)).token;
-    const response = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.get", params: { id: "nonexistent" } });
+    const response = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.get",
+      params: { id: "nonexistent" },
+    });
     expect(response.status).toBe(404);
     const err = (yield* response.json) as RpcFailure;
     expect(err.error.code).toBe("team_flow_not_found");
-  }));
+  }),
+);
 
-it.effect("缺角色槽位 400 invalid_request；角色文件不存在 404 team_role_not_found", () => Effect.gen(function* () {
+it.effect("缺角色槽位 400 invalid_request；角色文件不存在 404 team_role_not_found", () =>
+  Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(makeFakeWorkflows(store));
     const projectDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-roles-"));
@@ -402,25 +487,37 @@ it.effect("缺角色槽位 400 invalid_request；角色文件不存在 404 team_
     makeRoleFile(NodePath.join(projectDir, ".t3", "team", "roles"), "reviewer", "Reviewer");
     const token = (yield* tokenOf(env.auth)).token;
 
-    const missing = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, {
-      builder: "builder",
-      reviewer: "reviewer",
-    }));
+    const missing = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, {
+        builder: "builder",
+        reviewer: "reviewer",
+      }),
+    );
     expect(missing.status).toBe(400);
     const missingErr = (yield* missing.json) as RpcFailure;
     expect(missingErr.error.code).toBe("invalid_request");
 
-    const ghost = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, {
-      planner: "ghost",
-      builder: "builder",
-      reviewer: "reviewer",
-    }));
+    const ghost = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, {
+        planner: "ghost",
+        builder: "builder",
+        reviewer: "reviewer",
+      }),
+    );
     expect(ghost.status).toBe(404);
     const ghostErr = (yield* ghost.json) as RpcFailure;
     expect(ghostErr.error.code).toBe("team_role_not_found");
-  }));
+  }),
+);
 
-it.effect("list 映射：waiting 运行带未答问题 → waiting_approval", () => Effect.gen(function* () {
+it.effect("list 映射：waiting 运行带未答问题 → waiting_approval", () =>
+  Effect.gen(function* () {
     const store: FakeStore = { runs: new Map(), byKey: new Map(), questions: new Map(), nextId: 0 };
     const env = yield* serveExtRpc(makeFakeWorkflows(store));
     const projectDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-roles-"));
@@ -429,11 +526,16 @@ it.effect("list 映射：waiting 运行带未答问题 → waiting_approval", ()
     makeRoleFile(NodePath.join(projectDir, ".t3", "team", "roles"), "reviewer", "Reviewer");
     const token = (yield* tokenOf(env.auth)).token;
 
-    const form = yield* rpcPost(env.client, env.baseUrl, token, formBody(projectDir, {
-      planner: "planner",
-      builder: "builder",
-      reviewer: "reviewer",
-    }));
+    const form = yield* rpcPost(
+      env.client,
+      env.baseUrl,
+      token,
+      formBody(projectDir, {
+        planner: "planner",
+        builder: "builder",
+        reviewer: "reviewer",
+      }),
+    );
     const view = (yield* form.json) as RpcSuccess;
     const teamId = (view.result as { teamId: string }).teamId;
 
@@ -450,9 +552,14 @@ it.effect("list 映射：waiting 运行带未答问题 → waiting_approval", ()
       },
     ]);
 
-    const list = yield* rpcPost(env.client, env.baseUrl, token, { method: "team.flow.list", params: {} });
+    const list = yield* rpcPost(env.client, env.baseUrl, token, {
+      method: "team.flow.list",
+      params: {},
+    });
     const listBody = (yield* list.json) as RpcSuccess;
-    const summary = (listBody.result as { teams: ReadonlyArray<{ teamId: string; status: string }> }).teams
-      .find((entry) => entry.teamId === teamId);
+    const summary = (
+      listBody.result as { teams: ReadonlyArray<{ teamId: string; status: string }> }
+    ).teams.find((entry) => entry.teamId === teamId);
     expect(summary?.status).toBe("waiting_approval");
-}));
+  }),
+);

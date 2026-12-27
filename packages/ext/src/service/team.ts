@@ -136,9 +136,10 @@ function withStore<T>(stateDir: string, use: (store: ExtStore) => T): T {
   }
 }
 
-export function listRoles(
-  projectDir: string,
-): { readonly roles: ReadonlyArray<RoleDefinition>; readonly errors: ReadonlyArray<RoleLoadError> } {
+export function listRoles(projectDir: string): {
+  readonly roles: ReadonlyArray<RoleDefinition>;
+  readonly errors: ReadonlyArray<RoleLoadError>;
+} {
   const trimmed = projectDir.trim();
   if (trimmed.length === 0) return { roles: [], errors: [] };
   const dir = rolesDir(NodePath.resolve(trimmed));

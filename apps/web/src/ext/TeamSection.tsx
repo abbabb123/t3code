@@ -10,7 +10,13 @@ import { Link, useRouter } from "@tanstack/react-router";
 
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "~/components/ui/select";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -107,7 +113,9 @@ function FlowQuestions({ questions }: { readonly questions: ReadonlyArray<ExtTea
   if (questions.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
-      <div className="text-xs font-medium text-muted-foreground">待回答问题（{questions.length}）</div>
+      <div className="text-xs font-medium text-muted-foreground">
+        待回答问题（{questions.length}）
+      </div>
       {questions.map((question) => (
         <div
           key={question.name}
@@ -133,7 +141,13 @@ function FlowDetail({ view }: { readonly view: ExtTeamFlowView }) {
   );
 }
 
-function FlowRow({ transport, summary }: { readonly transport: ExtTransport; readonly summary: ExtTeamFlowSummary }) {
+function FlowRow({
+  transport,
+  summary,
+}: {
+  readonly transport: ExtTransport;
+  readonly summary: ExtTeamFlowSummary;
+}) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<ExtTeamFlowView | null>(null);
   const [loading, setLoading] = useState(false);
@@ -155,9 +169,8 @@ function FlowRow({ transport, summary }: { readonly transport: ExtTransport; rea
       setView((result ?? null) as ExtTeamFlowView | null);
     } catch (cause) {
       setError(errorMessageOf(cause));
-    } finally {
-      setLoading(false);
     }
+    setLoading(false);
   };
 
   const detailId = `ext-team-flow-${summary.teamId}`;
@@ -258,7 +271,11 @@ export function TeamSection({ transport }: { readonly transport: ExtTransport })
 
   const trimmedTask = task.trim();
   const canSubmit =
-    dir.length > 0 && slots.planner !== null && slots.builder !== null && slots.reviewer !== null && trimmedTask.length > 0;
+    dir.length > 0 &&
+    slots.planner !== null &&
+    slots.builder !== null &&
+    slots.reviewer !== null &&
+    trimmedTask.length > 0;
   const pending = action.pendingKey !== null;
 
   const submit = async () => {
@@ -323,11 +340,18 @@ export function TeamSection({ transport }: { readonly transport: ExtTransport })
             key={slot.key}
             value={slots[slot.key]}
             onValueChange={(value) =>
-              setSlots((prev) => ({ ...prev, [slot.key]: typeof value === "string" ? value : null }))
+              setSlots((prev) => ({
+                ...prev,
+                [slot.key]: typeof value === "string" ? value : null,
+              }))
             }
             items={roles.map((role) => ({ value: role.name, label: role.name }))}
           >
-            <SelectTrigger size="sm" aria-label={slot.ariaLabel} disabled={roles.length === 0 || rolesLoading}>
+            <SelectTrigger
+              size="sm"
+              aria-label={slot.ariaLabel}
+              disabled={roles.length === 0 || rolesLoading}
+            >
               <SelectValue placeholder={rolesLoading ? "加载角色…" : `选择 ${slot.label}`} />
             </SelectTrigger>
             <SelectPopup>

@@ -187,7 +187,9 @@ it.effect("mailbox dispatch, wake, reply and archive flow through statuses", () 
       baseDir,
     ]);
     const replyLines = yield* TestConsole.logLines;
-    const replyResult = lastJson<{ reply: BotMessageRecord; original: BotMessageRecord }>(replyLines);
+    const replyResult = lastJson<{ reply: BotMessageRecord; original: BotMessageRecord }>(
+      replyLines,
+    );
     assert.equal(replyResult.original.status, "replied");
     assert.equal(replyResult.reply.replyToId, dispatch.id);
 
@@ -203,16 +205,7 @@ it.effect("approval submit, approve and double-decide invalidation through the g
     const fs = yield* FileSystem.FileSystem;
     const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-bot-cli-" });
 
-    yield* runExt([
-      "bot",
-      "approval",
-      "submit",
-      "merge",
-      "main",
-      "--base-dir",
-      baseDir,
-      "--json",
-    ]);
+    yield* runExt(["bot", "approval", "submit", "merge", "main", "--base-dir", baseDir, "--json"]);
     const submitLines = yield* TestConsole.logLines;
     const approval = lastJson<ApprovalRecord>(submitLines);
     assert.equal(approval.status, "pending");

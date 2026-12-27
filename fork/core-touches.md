@@ -7,14 +7,14 @@
 
 ## 结论速览
 
-| # | 触点 | 核实结论 | 核心改动 |
-|---|---|---|---|
-| 1 | turn 发起 / 事件出口 | 已可订阅、已可派发，**0 行** | 无 |
-| 2 | worktree 清理 / 保护位 | 清理谓词在 `storageCleanup.ts`；**1 文件插入 ≤10 行** | 1 文件 |
-| 3 | 共享契约可选字段 | 不需要（`createdBy`/`creationSource`/`senderThreadId` 已有），**0 行** | 无 |
-| 4 | 持久化 / 迁移 | 单库 `statev2.sqlite`；扩展另开 `ext.sqlite` 不进核心迁移链，**0 行** | 无 |
-| 5 | 权限 / 审批 / 写操作闸门 | 核心无通用审批扩展点；闸门只能做成扩展自己的队列 + 扩展工具 | 见下 |
-| 6 | 扩展 RPC 路由挂载 `/ext/rpc` | `server.ts` 只新增 import 与 `layerMakeRoutes` 注册两行，路由内认证/scope/校验复用核心公开面 | 1 文件（+2 行） |
+| #   | 触点                         | 核实结论                                                                                     | 核心改动        |
+| --- | ---------------------------- | -------------------------------------------------------------------------------------------- | --------------- |
+| 1   | turn 发起 / 事件出口         | 已可订阅、已可派发，**0 行**                                                                 | 无              |
+| 2   | worktree 清理 / 保护位       | 清理谓词在 `storageCleanup.ts`；**1 文件插入 ≤10 行**                                        | 1 文件          |
+| 3   | 共享契约可选字段             | 不需要（`createdBy`/`creationSource`/`senderThreadId` 已有），**0 行**                       | 无              |
+| 4   | 持久化 / 迁移                | 单库 `statev2.sqlite`；扩展另开 `ext.sqlite` 不进核心迁移链，**0 行**                        | 无              |
+| 5   | 权限 / 审批 / 写操作闸门     | 核心无通用审批扩展点；闸门只能做成扩展自己的队列 + 扩展工具                                  | 见下            |
+| 6   | 扩展 RPC 路由挂载 `/ext/rpc` | `server.ts` 只新增 import 与 `layerMakeRoutes` 注册两行，路由内认证/scope/校验复用核心公开面 | 1 文件（+2 行） |
 
 **核实后核心 diff 实测（原型提交 `91cd749ce8`）：3 个文件 / 33 行** —— `apps/server/src/storageCleanup.ts`（+10）、`apps/server/src/storageCleanup.test.ts`（+18）、`apps/server/src/binCli.ts`（+5 注册行）；其余全部在 `packages/ext/` 与 `apps/*/src/ext/`。`hooks/commit-msg` 672 行为 fork 自带工具，按决策 0005 不计核心预算。
 
@@ -79,15 +79,15 @@
 
 ## 修正后的预算表
 
-| 项 | 原预算 | 核实后 | 说明 |
-|---|---|---|---|
-| 1 turn 发起 / 事件出口 | ≤100 行 | **0 行** | 用 `EventSinkV2.stream` + `OrchestratorV2.dispatch` |
-| 2 worktree 清理保护位 | ≤50 行 | **1 文件 ≈10 行** | `storageCleanup.ts` keep 链插 1 个判断 |
-| 3 共享契约可选字段 | ≤30 行 | **0 行** | `createdBy` / `creationSource` / `senderThreadId` 已有 |
-| 4 持久化 | — | **0 行** | `ext/ext.sqlite` 独立库 |
-| 新发现：MCP 工具注册 | 未计 | 视方案 | 挂原生 MCP 工具要碰 `McpHttpServer.ts` + `ClaudeAdapter.ts` 白名单 + `t3McpToolPresentation.ts`（3 文件，踩 5 文件预算）；建议先只走 CLI + ext 自有路由，MCP 挂载做成 1 处单点注册 |
-| 新发现：ext 路由挂载 | 未计 | **1 文件 1~2 行** | `server.ts` `layerMakeRoutes` |
-| 新发现：CLI 子命令 | 未计 | **1 文件 1~2 行** | `binCli.ts` 懒加载表 |
+| 项                     | 原预算  | 核实后            | 说明                                                                                                                                                                               |
+| ---------------------- | ------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1 turn 发起 / 事件出口 | ≤100 行 | **0 行**          | 用 `EventSinkV2.stream` + `OrchestratorV2.dispatch`                                                                                                                                |
+| 2 worktree 清理保护位  | ≤50 行  | **1 文件 ≈10 行** | `storageCleanup.ts` keep 链插 1 个判断                                                                                                                                             |
+| 3 共享契约可选字段     | ≤30 行  | **0 行**          | `createdBy` / `creationSource` / `senderThreadId` 已有                                                                                                                             |
+| 4 持久化               | —       | **0 行**          | `ext/ext.sqlite` 独立库                                                                                                                                                            |
+| 新发现：MCP 工具注册   | 未计    | 视方案            | 挂原生 MCP 工具要碰 `McpHttpServer.ts` + `ClaudeAdapter.ts` 白名单 + `t3McpToolPresentation.ts`（3 文件，踩 5 文件预算）；建议先只走 CLI + ext 自有路由，MCP 挂载做成 1 处单点注册 |
+| 新发现：ext 路由挂载   | 未计    | **1 文件 1~2 行** | `server.ts` `layerMakeRoutes`                                                                                                                                                      |
+| 新发现：CLI 子命令     | 未计    | **1 文件 1~2 行** | `binCli.ts` 懒加载表                                                                                                                                                               |
 
 ## 对既有设计的修正
 

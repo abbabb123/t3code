@@ -21,7 +21,8 @@ function storedEvent(
 
 describe("core-bridge adapter", () => {
   it("wake dispatches the mapped command and returns the core ack", async () => {
-    const calls: Array<{ threadId: string; text: string; commandId: string; messageId: string }> = [];
+    const calls: Array<{ threadId: string; text: string; commandId: string; messageId: string }> =
+      [];
     const dispatcher: CoreDispatcher = {
       dispatch: async (input) => {
         calls.push(input);
@@ -181,9 +182,10 @@ describe("core-bridge adapter", () => {
   });
 
   it("classifies terminal statuses and output submission, drops other events", () => {
-    expect(classifyTerminalReceipt(storedEvent("run.updated", { status: "failed", runId: "run_2" }))?.status).toEqual(
-      "failed",
-    );
+    expect(
+      classifyTerminalReceipt(storedEvent("run.updated", { status: "failed", runId: "run_2" }))
+        ?.status,
+    ).toEqual("failed");
     expect(classifyTerminalReceipt(storedEvent("run.updated", { status: "queued" }))).toBeNull();
     expect(classifyTerminalReceipt(storedEvent("run.created", { runId: "run_2" }))).toBeNull();
     expect(

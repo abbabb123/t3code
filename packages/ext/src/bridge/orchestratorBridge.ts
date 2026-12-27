@@ -42,10 +42,8 @@ function requireThread(threadId: string | null): string {
  * `subscribeRunReceipts` 订阅核心事件流，终态事件经归类后回调业务侧写回执。
  */
 export function createOrchestratorBridge(deps: OrchestratorBridgeDeps): BotCoreBridge {
-  const allocateCommandId =
-    deps.allocateCommandId ?? ((messageId) => `ext-cmd-${messageId}`);
-  const allocateMessageId =
-    deps.allocateMessageId ?? ((messageId) => `ext-msg-${messageId}`);
+  const allocateCommandId = deps.allocateCommandId ?? ((messageId) => `ext-cmd-${messageId}`);
+  const allocateMessageId = deps.allocateMessageId ?? ((messageId) => `ext-msg-${messageId}`);
 
   const wake = async (input: BridgeWakeInput): Promise<BridgeWakeAck> => {
     const threadId = requireThread(input.threadId);

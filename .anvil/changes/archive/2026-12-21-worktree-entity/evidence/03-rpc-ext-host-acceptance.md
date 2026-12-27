@@ -39,21 +39,21 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 
 ## 覆盖矩阵（对照卡 03 验收清单）
 
-| 验收点 | 用例 | 结果 |
-|---|---|---|
-| 6 方法成功信封（list/get/create/update/protect/remove） | create round-trip、update/protect/remove round-trip、get 404、malformed | 绿 |
-| create 同规范化路径幂等 | create 第二条以尾斜杠书写，`id` 相同 | 绿 |
-| update null 清空可空字段 | update round-trip：`projectId/parentId/owner` 置 null | 绿 |
-| 未认证 401 `unauthenticated` | unauthenticated | 绿 |
-| 坏 JSON / method 缺失或非字符串 400 `invalid_request` | bad JSON 用例 | 绿 |
-| 未知 method 404 `unknown_method` | bad JSON 用例 | 绿 |
-| 只读 scope 调写方法 403 `insufficient_scope` | read-scoped 403 用例 | 绿 |
-| 缺 path / 类型错 400 | malformed params 用例 | 绿 |
-| 未登记 get 404 `worktree_not_found` | get 404 用例 | 绿 |
-| >1 MiB 413（middleware 例外，无信封） | 413 用例 | 绿 |
-| 未预期异常 500 `internal_error` 统一信封 | 500 用例 | 绿 |
-| service 域校验映射：空 path/空 label 400、未登记 404 | update 空 label、protect 缺 path、get 404 | 绿 |
-| CLI 与 RPC 共享同一 stateDir；不同书写形式只落一条 | CLI add 后 RPC get/list 读到同记录；RPC 尾斜杠 create 不重复 | 绿 |
+| 验收点                                                  | 用例                                                                    | 结果 |
+| ------------------------------------------------------- | ----------------------------------------------------------------------- | ---- |
+| 6 方法成功信封（list/get/create/update/protect/remove） | create round-trip、update/protect/remove round-trip、get 404、malformed | 绿   |
+| create 同规范化路径幂等                                 | create 第二条以尾斜杠书写，`id` 相同                                    | 绿   |
+| update null 清空可空字段                                | update round-trip：`projectId/parentId/owner` 置 null                   | 绿   |
+| 未认证 401 `unauthenticated`                            | unauthenticated                                                         | 绿   |
+| 坏 JSON / method 缺失或非字符串 400 `invalid_request`   | bad JSON 用例                                                           | 绿   |
+| 未知 method 404 `unknown_method`                        | bad JSON 用例                                                           | 绿   |
+| 只读 scope 调写方法 403 `insufficient_scope`            | read-scoped 403 用例                                                    | 绿   |
+| 缺 path / 类型错 400                                    | malformed params 用例                                                   | 绿   |
+| 未登记 get 404 `worktree_not_found`                     | get 404 用例                                                            | 绿   |
+| >1 MiB 413（middleware 例外，无信封）                   | 413 用例                                                                | 绿   |
+| 未预期异常 500 `internal_error` 统一信封                | 500 用例                                                                | 绿   |
+| service 域校验映射：空 path/空 label 400、未登记 404    | update 空 label、protect 缺 path、get 404                               | 绿   |
+| CLI 与 RPC 共享同一 stateDir；不同书写形式只落一条      | CLI add 后 RPC get/list 读到同记录；RPC 尾斜杠 create 不重复            | 绿   |
 
 ## 本轮新增存活分支断言（B3）
 
@@ -84,12 +84,12 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 
 ## 豁免五栏（未由外部入口驱动 / 不可无替身触发）
 
-| 功能点 / 分支 | 理由 | 影响面 | 待批准者 | 日期 |
-|---|---|---|---|---|
-| 受保护 worktree 不被自动清理 | 清理谓词在核心 `storageCleanup` 内由服务内部定时/触发调用，ext CLI 与 RPC 均不暴露「触发清理」入口；无法从外部子进程驱动该路径 | 仅该功能点的 L4 端到端；现有 L3 服务/谓词证据保留 | 独立验收官 | 2026-12-20 |
-| `server.ts:189` `isServerAuthInternalError` 500→`internal_error` | 真环境触发须让认证边界抛出内部错误；不替换 auth 边界实现无法构造，按「不 mock 自身代码」未替身 | 该错误映射分支；service 侧未预期异常 500 信封已由既有用例覆盖 | 独立验收官 | 2026-12-20 |
-| `server.ts:197` 兜底 `Effect.catch` 500→`internal_error` | 同上，兜底分支只在认证链抛非预期错误时进入，无替身不可触发 | 该兜底分支；其余 500 信封路径已覆盖 | 独立验收官 | 2026-12-20 |
-| `cli.ts:67` `baseDirIsExplicit` 恒 false 变异 | 该标志仅在 `devUrl !== undefined` 时切换 `dev`/`userdata` 子目录（`config.ts:153-156`）；ext CLI 不传 devUrl，两种取值在 ext 路径下无可观测差异 | ext CLI 路径；带 devUrl 的服务端路径不在本批 | 独立验收官 | 2026-12-20 |
+| 功能点 / 分支                                                    | 理由                                                                                                                                            | 影响面                                                        | 待批准者   | 日期       |
+| ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- | ---------- | ---------- |
+| 受保护 worktree 不被自动清理                                     | 清理谓词在核心 `storageCleanup` 内由服务内部定时/触发调用，ext CLI 与 RPC 均不暴露「触发清理」入口；无法从外部子进程驱动该路径                  | 仅该功能点的 L4 端到端；现有 L3 服务/谓词证据保留             | 独立验收官 | 2026-12-20 |
+| `server.ts:189` `isServerAuthInternalError` 500→`internal_error` | 真环境触发须让认证边界抛出内部错误；不替换 auth 边界实现无法构造，按「不 mock 自身代码」未替身                                                  | 该错误映射分支；service 侧未预期异常 500 信封已由既有用例覆盖 | 独立验收官 | 2026-12-20 |
+| `server.ts:197` 兜底 `Effect.catch` 500→`internal_error`         | 同上，兜底分支只在认证链抛非预期错误时进入，无替身不可触发                                                                                      | 该兜底分支；其余 500 信封路径已覆盖                           | 独立验收官 | 2026-12-20 |
+| `cli.ts:67` `baseDirIsExplicit` 恒 false 变异                    | 该标志仅在 `devUrl !== undefined` 时切换 `dev`/`userdata` 子目录（`config.ts:153-156`）；ext CLI 不传 devUrl，两种取值在 ext 路径下无可观测差异 | ext CLI 路径；带 devUrl 的服务端路径不在本批                  | 独立验收官 | 2026-12-20 |
 
 ## 413 判定实现要点
 
@@ -112,6 +112,7 @@ stat -c '%y %n' apps/server/src/ext/*.ts packages/ext/src/service/worktree.ts pa
 ```
 
 仅 import 一行 + 路由注册一行。`ext-host`（`apps/server/src/ext/server.ts`）：
+
 - 不直接读写 store、不依赖 `cli.ts`；业务规则经 `packages/ext/src/service/worktree.ts`。
 - 未改 `storageCleanup.ts` / `binCli.ts` / `config.ts` / `auth/*` / `statev2.sqlite` schema 与迁移链 / `domain/worktree.ts` 实体字段。
 - 未新增第三方依赖（`package.json` diff 为空）。

@@ -32,7 +32,7 @@ const Payload = Schema.Struct({
 
 /** 拼 brief：角色提示、工具约束声明、任务、上游产出。 */
 const roleBrief = (
-  role: typeof Payload.Type["roles"]["planner"],
+  role: (typeof Payload.Type)["roles"]["planner"],
   task: string,
   upstream: string,
 ): string => {
@@ -47,7 +47,7 @@ const roleBrief = (
 };
 
 // 模型为 null（用项目默认模型）时不传 model 键，其余快照字段原样带入。
-const modelOption = (role: typeof Payload.Type["roles"]["planner"]) =>
+const modelOption = (role: (typeof Payload.Type)["roles"]["planner"]) =>
   role.model === null ? {} : { model: role.model };
 
 export default workflow(
