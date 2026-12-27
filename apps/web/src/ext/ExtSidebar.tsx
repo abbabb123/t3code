@@ -1,5 +1,5 @@
 /**
- * ext · 左侧栏三分区入口：工作区 / Bot / 团队调用。
+ * ext · 左侧栏三分区入口：工作区 / Bot / 团队流程。
  * 切区不卸载其他分区（隐藏保留状态）；键盘可达：Tab 到分区按钮，Enter 切换。
  */
 
@@ -16,7 +16,7 @@ type SectionKey = "worktree" | "bot" | "team";
 const TABS: ReadonlyArray<{ key: SectionKey; label: string; icon: ReactNode }> = [
   { key: "worktree", label: "工作区", icon: <FolderGit2 className="size-3.5" /> },
   { key: "bot", label: "Bot", icon: <Bot className="size-3.5" /> },
-  { key: "team", label: "团队调用", icon: <Users className="size-3.5" /> },
+  { key: "team", label: "团队流程", icon: <Users className="size-3.5" /> },
 ];
 
 export function ExtSidebarPanel({ transport }: { readonly transport?: ExtTransport }) {
@@ -53,6 +53,7 @@ export function ExtSidebarPanel({ transport }: { readonly transport?: ExtTranspo
         role="tabpanel"
         aria-label="工作区"
         hidden={active !== "worktree"}
+        style={{ display: active === "worktree" ? undefined : "none" }}
         className="flex min-h-0 flex-1 flex-col"
       >
         <WorktreeSection transport={resolvedTransport} />
@@ -61,14 +62,16 @@ export function ExtSidebarPanel({ transport }: { readonly transport?: ExtTranspo
         role="tabpanel"
         aria-label="Bot"
         hidden={active !== "bot"}
+        style={{ display: active === "bot" ? undefined : "none" }}
         className="flex min-h-0 flex-1 flex-col"
       >
         <BotSection transport={resolvedTransport} />
       </div>
       <div
         role="tabpanel"
-        aria-label="团队调用"
+        aria-label="团队流程"
         hidden={active !== "team"}
+        style={{ display: active === "team" ? undefined : "none" }}
         className="flex min-h-0 flex-1 flex-col"
       >
         <TeamSection transport={resolvedTransport} />

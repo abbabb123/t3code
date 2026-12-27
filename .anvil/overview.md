@@ -1,5 +1,5 @@
 ---
-updated: 2026-12-21
+updated: 2026-12-27
 ---
 
 # 总方案 · T3 Code 自家 fork（worktree · bot · agent team）
@@ -59,7 +59,7 @@ updated: 2026-12-21
 - **跟随上游的 fork 骨架**：`main` 镜像上游只快进；`fork/main` 上自家提交全部 rebase 在官方最新 stable tag 上；`fork/sync.sh` 一条命令同步并跑核心改动预算闸；`fork/core-touches.md` 记录已核实的核心触点。**边界**：自家代码只在白名单路径（`packages/ext/`、`apps/*/src/ext/`、`fork/`、`.anvil/`、`tools/`、`hooks/`、`DESIGN.md`、`tests/`），核心只做通用小改（见决策 0001、0005、0006）。
 - **worktree 一等公民**：独立实体（id、路径、项目、父子、归属、保护位）＋ 独立命令组 list / show / create / set / rm / ps；清理保护接进核心清理谓词。**边界**：不替换原生 `thread.worktreePath`，thread 与 worktree 是引用关系。
 - **bot 一等公民**：身份与配置、自己的家目录（持久记忆）、信箱（消息类型、回复、状态）、唤醒与回执（走原生派消息与 run 事件）、写操作闸门（合并 / 关闭 / 评论 / 删分支 / 删文件 / 清工作区先入审批队列）。**边界**：bot 的聊天界面就是原生 thread，不另造会话；记忆是它自己的文件，不进核心库。
-- **agent team**：角色定义 md（name / description / prompt / 工具子集 / 模型 / 权限模式）放在项目里；一次调用 = 一个临时编队：建任务板、按角色起临时 thread、收 worker 回执、失败升级回调用方；调用方统一为 owner / bot / 普通 thread；成员默认普通 thread，可选 bot。**边界**：无家目录、无跨次记忆（用完即散）；与 bot 解耦，唯一接触点是「成员可选 bot」。
+- **agent team（单轨 Workflows，2026-12-27 改写）**：角色定义 md（name / description / prompt / 工具子集 / modelInstance+model / modelOptions / runtimeMode / interactionMode）放在项目里；一次调用 = 起一个 T3 原生 Workflow run（固定流程 `team-feature-dev`：plan → implement → review → fix → 人工闸门），编排 / 步骤状态 / 重试 / 暂停恢复 / 人工审批全部归原生 Workflows；ext 只留 `teamId ↔ runId` 薄索引 `ext_team_flow`，查看 / 回答 / 恢复 / 取消走 `/workflows?run=<runId>` 与 `t3 workflow`。**边界**：无家目录、无跨次记忆；与 bot 解耦，`callerKind=bot` 只作调用方标识。旧手工编队（任务板 / 成员回执 / 子进程 worker / 扫描 / teamCore）已下线。
 - **扩展底座**：`packages/ext`（domain ← store ← server ← web/cli 单向依赖）＋ `apps/server/src/ext` 薄接线（启动注册扩展 host）＋ CLI 子命令 ＋ 扩展自有 RPC 路由；数据放独立库 `stateDir/ext/ext.sqlite`，不进核心迁移链。**边界**：只经核心公开服务与事件对接，不改核心表结构（见决策 0002）。
 
 ## 4 视觉 / 交互
@@ -136,7 +136,7 @@ updated: 2026-12-21
 |---|---|
 | `worktree` | worktree 业务域：实体管理、父子 / 归属 / 保护位与清理保护语义；内部按 domain → store → service 单向分层 |
 | `bot` | bot 业务域：身份、家目录、持久记忆、信箱、唤醒回执与审批闸门；内部同向分层 |
-| `team` | team 业务域：角色 md 解析、一次性编队、任务板、worker 回执与失败升级；内部同向分层 |
+| `team` | team 业务域（单轨 Workflows）：角色 md v2 解析、固定流程启动、`ext_team_flow` 薄索引与 Workflows 投影；宿主适配 `teamFlowHost` 只读核心 `Workflows` 服务，核心 0 改动 |
 | `ext-store` | 扩展库基础件：`ext.sqlite` 连接、建表、低层读写与受保护清单派生，不承载业务语义 |
 | `ext-host` | 扩展 RPC 单端点 `POST /ext/rpc`：认证 / scope / params 校验 / 方法分发与错误映射，业务规则走 worktree-service，不直读写 store |
 | `core-bridge` | 只经核心公开面（`EventSinkV2.stream` / `OrchestratorV2.dispatch`）对接的适配层，隔离核心类型 |
@@ -164,7 +164,7 @@ updated: 2026-12-21
 |---|---|---|
 | P1 | fork 同步链路可用：`fork/sync.sh` 能把自家提交 rebase 到最新 stable tag 并过核心预算闸；worktree 成为一等公民：CLI / RPC 可建、改父子与归属、设保护位，受保护 worktree 不被自动清理 | worktree 切片已完成（CLI / RPC 建改父子归属保护位、清理保护位、真实 server 端到端已验）；fork 同步链路待上游 stable tag 实跑 rebase |
 | P2 | bot 成为一等公民：身份、家目录、持久记忆、信箱可用；能被派消息唤醒并回执；写操作先进审批队列 | 切片完成：r11 真 serve 成功链路 L4 PASS（唤醒 → 核心真实执行 → 终态回执写回信箱，回复文本非空且非 `"completed"`）；503 已修、订阅先记基线、首条终态退订、CLI 显式拒绝、回执幂等；退订/PubSub 订阅回收有直接断言 |
-| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用起临时编队，收齐 worker 回执，失败升级回调用方 | 切片完成：r11 新增核心线程派发 `teamCore.ts`，真 serve L4 1/1 PASS（`externalRef=thread:team:<memberId>` → 核心真实 run → 回执 → 周期扫描收编）；子进程 worker 边界保留；扫描 stop 断言补齐 |
+| P3 | agent team 随叫随到：项目内角色 md 可解析；一次调用按固定流程起原生 Workflow run，状态 / 待答 / 暂停恢复走原生 Workflows | r12 单轨改版：角色 md v2 + 固定流程 `team-feature-dev` + `ext_team_flow` 薄索引 + 4 个 RPC（team.roles / team.flow.form / list / get）+ Web 团队流程分区 + CLI；旧手工编队下线；真 serve e2e 5 用例、真 Chromium 14 用例、进程内/单元 187 用例全绿；核心 0 改动 |
 | P4 | Web 入口上线：在上游 T3 框架内，左侧栏三分区（工作区 / Bot / 团队调用）与 thread 页标记可用 | 最小可验收切片 + 真浏览器验证：mbpm2 真 app 页面 10 步 PASS（`P4_BROWSER_OK`，0 console/page error，三张截图）；`SectionPanel` empty 态渲染 children 修复已合入；单元+SSR 22 passed |
 
 ## 9 风险与开口项
@@ -199,7 +199,7 @@ updated: 2026-12-21
 | 跟随上游骨架与核心预算 | 部分（待实跑） | `fork/sync.sh` + `fork/core-touches.md` + 决策 0001/0005/0006，白名单含 `hooks/` 与 `tests/` 后核心 4 文件 / 35 行；待上游发新 tag 时实跑 rebase |
 | worktree 一等公民 | 完整 | CLI + RPC + `ext.sqlite` + 清理保护位已实测；真实 server 端到端已验（67 passed，anchor `9 / 8 / 1`） |
 | bot 一等公民 | 完整（切片内） | 身份 / 家目录 / 记忆 / 信箱 / 审批闸门 + 唤醒桥接；r11 真 serve L4 成功闭环（唤醒 → 核心执行 → 终态回执写回）PASS | 
-| agent team | 完整（切片内） | 角色 md / 编队 / 任务板 / 回执升级 + 子进程 worker 边界 + 周期扫描 + r11 核心线程派发真 serve L4 PASS |
+| agent team | 完整（单轨 Workflows） | 角色 md v2 + 固定流程 `team-feature-dev` + 原生 Workflows 编排 + `ext_team_flow` 薄索引 + Web/CLI 入口（r12）；旧任务板 / worker / 扫描 / teamCore 下线；真 serve e2e 5 passed、真 Chromium 14 passed、单元/进程内 187 passed |
 | Web 入口（P4） | 可验收 | `apps/web/src/ext/**` 三分区 + 审批队列 + 团队调用 + thread 标记；mbpm2 真浏览器 10 步 PASS（`P4_BROWSER_OK`），单元/SSR 22 passed；核心挂接 2 行 |
 
 **砍到不能再砍**
@@ -212,7 +212,7 @@ updated: 2026-12-21
 | 白名单含 `hooks/`（决策 0005） | 每次同步预算闸都误报 4 文件 / 705 行，闸失效 |
 | 白名单含 `tests/`（决策 0006） | 每次同步预算闸把 fork 自建 L4 测试误算成核心改动，报 15 文件 / 601 行，闸失效 |
 | 审批队列 | bot 第一次执行破坏性写操作就无闸门直接生效 |
-| 角色 md + 临时编队回执 | team 退化成一次性拼 thread，失败无人升级 |
+| 角色 md + 固定流程（原生 Workflows） | team 退化成一次性拼 thread，失败无人升级 |
 | 5 条关键交互原则 + `DESIGN.md` | P4 界面各自造风格，验收无统一基准 |
 
 ## 10 变更记录
@@ -228,3 +228,5 @@ updated: 2026-12-21
 - r9 2026-12-21 独立复核与收口：四路只读复核 team PASS / 核心预算与接线 PASS / bot PASS（单测层）/ Web 证据不足；team 周期扫描挂 `extRpcRouteLayer` 并新增真 serve L4 `team-scan-http` 2/2；Web 补 create/update、唤醒/审批拒绝、任务板详情（单元+SSR 22 passed）；合并树 6 文件 62 passed；真 serve `bot.message.wake` 返回 503 `bridge_unavailable`（保留 todo）；浏览器交互用例因会话连接超时未跑；核心预算仍 5 文件 / 37 行
 - r10 2026-12-21 修 bot 唤醒 503 根因与收口：核心生产装配不导出 `EventSinkV2` 标签 → ext 改用 `OrchestratorV2.streamStoredEvents`（按 threadId 过滤），核心预算未变；真 serve 唤醒由 503 变为核心真实响应（缺 thread 400 / 未知 thread 502）；CLI `bot msg wake` 改显式拒绝；`recordBridgeReply` 幂等；回执订阅首条终态后退订；独立复核有条件 PASS（端到端成功闭环未证明）；测试：单元 4 文件 46 + 回归 9 文件 91 + L4 team-scan-http 2/2、bot-rpc-http 1/1、bot-identity 5/5；浏览器复测仍会话超时（60s/180s）
 - r11 2026-12-21 收官收口：① bot 唤醒真 serve 成功链路 L4 PASS（`bot-wake-l4` 1/1，111s）：订阅先记基线、读投影 assistant 文本非 `"completed"`、终态写回 + 退订；② team 成员接核心线程派发（`teamCore.ts`）+ 真 serve L4 PASS（`team-core-l4` 1/1，174s）：`externalRef=thread:team:<memberId>` → 真实核心线程 run → 回执落盘 → 周期扫描收编；③ P4 真浏览器交互 PASS（mbpm2 真 app 10 步，`P4_BROWSER_OK`，0 console/page error，三张截图），`SectionPanel` empty 态 children 修复合入；④ 断言补齐（退订/PubSub subscriber/scan stop/archived 无 prior 抛错）；⑤ 类型检查：补平台包后 `effect-tsgo oxlint` 改动文件 0 errors / 5 既有 warnings，tsgo 全量受 4GB 内存 OOM 阻断，定向 `--singleThreaded` 下 `teamCore.ts` 无 TS 错误、保留既有基线错误；⑥ 独立交叉验收（`.anvil/changes/*/arch-review.md` + `output/batch3/`）
+
+- r12 2026-12-27 单轨 Workflows 团队改版（`.anvil/changes/team-workflows/`）：① 角色 md v2（`runtimeMode` 必填 / `interactionMode` / `modelInstance+model` / `modelOptions`，旧 `permissionMode` 忽略）；② 固定流程 `fork/workflows/team-feature-dev.ts`（plan → implement(team-write, limit 1) → review → fix → 人工闸门，原生 Workflows 唯一编排与状态源）；③ ext 薄适配层 `teamFlowHost` + `ext_team_flow` 薄索引 + 4 个 RPC（`team.roles` / `team.flow.form` / `team.flow.list` / `team.flow.get`）+ CLI `ext team roles/form/list/show` + Web 团队流程分区（跳 `/workflows?run=`）；④ 下线 `team.list/get/form/updateTask/receipt/escalate/finish/scan`、`teamCore`、`teamScan`、`teamWorker*`、旧 `ext_team*` 表、旧 Web 任务板与旧 P3 e2e；⑤ 架构审查两个 blocking 已修：关闭态判定改行为探测（不再靠 `service === Workflows.off` 恒等），关闭态 `form/list/get` 一律 400 `workflows_disabled`；⑥ 验证：ext 单元/进程内 16 文件 187 passed、`teamWorkflow.test.ts` 真引擎 5 passed、`ExtSidebar.browser.test.tsx` 真 Chromium 14 passed、`tests/e2e/team-flow-http.e2e.test.ts` 真 serve 5 passed；核心 Workflows 0 改动；独立验收与架构审查见变更夹 `acceptance.md` / `arch-review.md`。

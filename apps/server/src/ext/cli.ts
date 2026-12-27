@@ -3,13 +3,29 @@
  * 核心只在 binCli.ts 注册一个懒加载入口；业务逻辑与存储都在 packages/ext。
  * CLI 不直接触碰 store：stateDir 由 core-config.deriveServerPaths 推导，业务规则走 worktree-service。
  */
+import {
+  AuthOrchestrationOperateScope,
+  AuthOrchestrationReadScope,
+} from "@t3tools/contracts";
 import * as Config from "effect/Config";
 import * as Console from "effect/Console";
+import * as Context from "effect/Context";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as HttpClient from "effect/http/HttpClient";
+import type { HttpClientError } from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpBody from "effect/http/HttpBody";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import { Argument, Command, Flag } from "effect/cli";
+import * as References from "effect/References";
+import * as Schema from "effect/Schema";
+import { Argument, Command, Flag, GlobalFlag } from "effect/cli";
 
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as ServerConfig from "../config.ts";
+import { readLiveServerRuntimeState } from "../serverRuntimeState.ts";
+import { resolveCliAuthConfig } from "../cli/config.ts";
 import { resolveBaseDir } from "../os-jank.ts";
 import {
   createWorktree,
@@ -50,22 +66,7 @@ import {
   type BotMessageRecord,
   type BotRecord,
 } from "../../../../packages/ext/src/service/bot.ts";
-import {
-  collectWorkerReceipts,
-  escalateTeam,
-  finishTeam,
-  formTeam,
-  getTeam,
-  listRoles,
-  listTeams,
-  submitReceipt,
-  updateTaskStatus,
-  TeamNotFoundError,
-  TeamRoleNotFoundError,
-  TeamRoleValidationError,
-  TeamValidationError,
-} from "../../../../packages/ext/src/service/team.ts";
-import { scanTeamTimeouts } from "../../../../packages/ext/src/service/teamScan.ts";
+import { listRoles } from "../../../../packages/ext/src/service/team.ts";
 
 const baseDirFlag = Flag.String("base-dir").pipe(
   Flag.withDescription(
@@ -129,52 +130,6 @@ const projectDirFlag = Flag.String("project-dir").pipe(
   Flag.withDescription("Project directory holding .t3/team/roles."),
   Flag.optional,
 );
-const callerKindFlag = Flag.String("caller-kind").pipe(
-  Flag.withDescription("Caller kind: owner | bot | thread."),
-  Flag.optional,
-);
-const callerIdFlag = Flag.String("caller-id").pipe(
-  Flag.withDescription("Opaque caller id."),
-  Flag.optional,
-);
-const rolesFlag = Flag.String("role").pipe(
-  Flag.withDescription("Thread member role name (comma-separated)."),
-  Flag.optional,
-);
-const botsFlag = Flag.String("bot").pipe(
-  Flag.withDescription("Bot member as role:botId (comma-separated)."),
-  Flag.optional,
-);
-const tasksFlag = Flag.String("task").pipe(
-  Flag.withDescription("Task title (comma-separated)."),
-  Flag.optional,
-);
-const outcomeFlag = Flag.String("outcome").pipe(Flag.optional);
-const summaryFlag = Flag.String("summary").pipe(Flag.optional);
-const artifactFlag = Flag.String("artifact").pipe(
-  Flag.withDescription("Artifact / evidence reference (comma-separated)."),
-  Flag.optional,
-);
-const reasonFlag = Flag.String("reason").pipe(Flag.optional);
-const detailFlag = Flag.String("detail").pipe(Flag.optional);
-const timeoutMsFlag = Flag.String("timeout-ms").pipe(
-  Flag.withDescription("Member timeout in milliseconds (default 10min)."),
-  Flag.optional,
-);
-const graceMsFlag = Flag.String("grace-ms").pipe(
-  Flag.withDescription("Missing-receipt grace period in milliseconds (default 60s)."),
-  Flag.optional,
-);
-
-function optionalMs(option: Option.Option<string>): number | undefined {
-  const raw = Option.getOrUndefined(option);
-  if (raw === undefined || raw.trim().length === 0) return undefined;
-  const parsed = Number(raw);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new TeamValidationError("timeout-ms/grace-ms must be a non-negative number");
-  }
-  return parsed;
-}
 
 const t3HomeConfig = Config.String("T3CODE_HOME").pipe(
   Config.option,
@@ -226,22 +181,159 @@ function splitTools(raw: Option.Option<string>): ReadonlyArray<string> {
   return raw.value.split(",").map((tool) => tool.trim());
 }
 
-function splitList(value: Option.Option<string>): ReadonlyArray<string> {
-  if (Option.isNone(value)) return [];
-  return value.value
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0);
+const SESSION_TTL = Duration.minutes(2);
+
+export class ExtRpcServerNotRunningError extends Schema.TaggedError<ExtRpcServerNotRunningError>()(
+  "ExtRpcServerNotRunningError",
+  { baseDir: Schema.String },
+) {
+  override get message(): string {
+    return `No running T3 Code server uses ${this.baseDir}. Start T3 Code, then retry.`;
+  }
 }
 
-function parseTeamError(error: unknown): string | null {
-  if (error instanceof TeamNotFoundError) return "team not found";
-  if (error instanceof TeamRoleNotFoundError) return "team role not found";
-  if (error instanceof TeamValidationError || error instanceof TeamRoleValidationError) {
-    return error.message;
+export class ExtRpcUnreachableError extends Schema.TaggedError<ExtRpcUnreachableError>()(
+  "ExtRpcUnreachableError",
+  { origin: Schema.String, cause: Schema.Defect() },
+) {
+  override get message(): string {
+    const reason = this.cause instanceof Error ? ` ${this.cause.message}` : "";
+    return `Could not reach the T3 Code server at ${this.origin}.${reason}`;
   }
-  return null;
 }
+
+export class ExtRpcCallError extends Schema.TaggedError<ExtRpcCallError>()(
+  "ExtRpcCallError",
+  { detail: Schema.String },
+) {
+  override get message(): string {
+    return this.detail;
+  }
+}
+
+interface ExtRpcClient {
+  readonly call: (
+    method: string,
+    params: Readonly<Record<string, unknown>>,
+  ) => Effect.Effect<unknown, ExtRpcUnreachableError | ExtRpcCallError | HttpClientError>;
+}
+
+export function callExtRpcEnvelope(
+  httpClient: HttpClient.HttpClient,
+  origin: string,
+  token: string,
+  method: string,
+  params: Readonly<Record<string, unknown>>,
+): Effect.Effect<unknown, ExtRpcUnreachableError | ExtRpcCallError | HttpClientError> {
+  const request = HttpClientRequest.post(`${origin}/ext/rpc`).pipe(
+    HttpClientRequest.bearerToken(token),
+    HttpClientRequest.setBody(
+      HttpBody.text(JSON.stringify({ method, params }), "application/json"),
+    ),
+  );
+  return Effect.gen(function* () {
+    const response = yield* httpClient.execute(request).pipe(
+      Effect.mapError((cause) => new ExtRpcUnreachableError({ origin, cause })),
+    );
+    const body = (yield* response.json) as {
+      ok?: boolean;
+      result?: unknown;
+      error?: { message?: string };
+    };
+    if (body.ok === true) return body.result;
+    return yield* new ExtRpcCallError({
+      detail: body.error?.message ?? "The server refused the request.",
+    });
+  });
+}
+
+const connectExtRpc = Effect.fn("cli.ext.connectExtRpc")(function* (origin: string) {
+  const httpClient = yield* HttpClient.HttpClient;
+  const environmentAuth = yield* EnvironmentAuth.EnvironmentAuth;
+  const session = yield* Effect.acquireRelease(
+    environmentAuth.issueSession({
+      scopes: [AuthOrchestrationReadScope, AuthOrchestrationOperateScope],
+      subject: "cli",
+      label: "t3 ext cli",
+      ttl: SESSION_TTL,
+    }),
+    ({ sessionId }) => environmentAuth.revokeSession(sessionId).pipe(Effect.ignore({ log: true })),
+  );
+  const call: ExtRpcClient["call"] = (method, params) =>
+    callExtRpcEnvelope(httpClient, origin, session.token, method, params);
+  const client: ExtRpcClient = { call };
+  return client;
+});
+
+export const ExtRpcConnector = Context.Reference<typeof connectExtRpc>(
+  "t3/ext/ExtRpcConnector",
+  { defaultValue: () => connectExtRpc },
+);
+
+interface ExtRpcFlags {
+  readonly baseDir: Option.Option<string>;
+  readonly json: boolean;
+}
+
+const withExtRpc = Effect.fn("cli.ext.withExtRpc")(function* <A, E, R>(
+  flags: ExtRpcFlags,
+  run: (client: ExtRpcClient) => Effect.Effect<A, E, R>,
+) {
+  const logLevel = yield* GlobalFlag.LogLevel;
+  const config = yield* resolveCliAuthConfig(flags, logLevel, { quietLogs: flags.json });
+  const runtimeState = yield* readLiveServerRuntimeState(config.serverRuntimeStatePath);
+  if (Option.isNone(runtimeState)) {
+    return yield* new ExtRpcServerNotRunningError({ baseDir: config.baseDir });
+  }
+  return yield* Effect.gen(function* () {
+    const connect = yield* ExtRpcConnector;
+    const client = yield* connect(runtimeState.value.origin);
+    return yield* run(client);
+  }).pipe(
+    Effect.provide(
+      EnvironmentAuth.layerRuntime.pipe(
+        Layer.provideMerge(ServerConfig.layer(config)),
+        Layer.provide(Layer.succeed(References.MinimumLogLevel, flags.json ? "Error" : "Info")),
+      ),
+    ),
+  );
+});
+
+function failExtRpcError(error: unknown): Effect.Effect<void> {
+  if (
+    error instanceof ExtRpcServerNotRunningError ||
+    error instanceof ExtRpcUnreachableError ||
+    error instanceof ExtRpcCallError
+  ) {
+    return failWith(error.message);
+  }
+  return Effect.fail(error);
+}
+
+const taskFlag = Flag.String("task").pipe(
+  Flag.withDescription("Task the team flow should complete."),
+  Flag.optional,
+);
+const plannerFlag = Flag.String("planner").pipe(
+  Flag.withDescription("Planner role name from .t3/team/roles."),
+  Flag.optional,
+);
+const builderFlag = Flag.String("builder").pipe(
+  Flag.withDescription("Builder role name from .t3/team/roles."),
+  Flag.optional,
+);
+const reviewerFlag = Flag.String("reviewer").pipe(
+  Flag.withDescription("Reviewer role name from .t3/team/roles."),
+  Flag.optional,
+);
+const flowFlag = Flag.String("flow").pipe(
+  Flag.withDescription("Fixed flow key (default: feature-dev)."),
+  Flag.optional,
+);
+const keyFlag = Flag.String("key").pipe(
+  Flag.withDescription("Idempotency key for the start request."),
+  Flag.optional,
+);
 
 const teamRolesCommand = Command.make("roles", {
   baseDir: baseDirFlag,
@@ -252,267 +344,124 @@ const teamRolesCommand = Command.make("roles", {
   Command.withHandler(({ projectDir, json }) =>
     Effect.gen(function* () {
       const dir = Option.getOrUndefined(projectDir) ?? "";
-      let result: { roles: ReadonlyArray<unknown>; errors: ReadonlyArray<unknown> };
-      try {
-        result = listRoles(dir);
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
-      yield* printOutput(() =>
-        json ? JSON.stringify(result, null, 2) : result.roles.map((role) => (role as { name: string }).name).join("\n"),
-      );
-    }),
-  ),
-);
-
-const teamListCommand = Command.make("list", {
-  baseDir: baseDirFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("List temporary teams formed by the extension layer."),
-  Command.withHandler(({ baseDir, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      const rows = listTeams(stateDir);
-      yield* printOutput(() => {
-        if (json) return JSON.stringify({ teams: rows }, null, 2);
-        if (rows.length === 0) return "no teams formed";
-        return rows
-          .map((row) => `${row.id}  ${row.status}  ${row.callerKind}:${row.callerId}`)
-          .join("\n");
-      });
-    }),
-  ),
-);
-
-const teamShowCommand = Command.make("show", {
-  teamId: Argument.String("team-id"),
-  baseDir: baseDirFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Show details of a temporary team."),
-  Command.withHandler(({ teamId, baseDir, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      let view: Awaited<ReturnType<typeof getTeam>>;
-      try {
-        view = getTeam(stateDir, teamId);
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
+      const result = listRoles(dir);
       yield* printOutput(() =>
         json
-          ? JSON.stringify(view, null, 2)
-          : `${view.team.id}  ${view.team.status}  ${view.team.callerKind}:${view.team.callerId}  members=${view.members.length} tasks=${view.tasks.length}`,
+          ? JSON.stringify(result, null, 2)
+          : result.roles.map((role) => role.name).join("\n"),
       );
     }),
   ),
 );
 
-const teamFormCommand = Command.make("form", {
+const teamFlowListCommand = Command.make("list", {
+  baseDir: baseDirFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("List team flows on the running server."),
+  Command.withHandler(({ baseDir, json }) =>
+    withExtRpc({ baseDir, json }, (client) =>
+      Effect.gen(function* () {
+        const result = (yield* client.call("team.flow.list", {})) as {
+          teams: ReadonlyArray<{
+            readonly runId: string;
+            readonly status: string;
+            readonly title: string | null;
+            readonly flow: string;
+          }>;
+        };
+        yield* printOutput(() => {
+          if (json) return JSON.stringify(result, null, 2);
+          const teams = result.teams;
+          if (teams.length === 0) return "no team flows";
+          return teams
+            .map((team) => `${team.runId}  ${team.status}  ${team.title ?? team.flow}`)
+            .join("\n");
+        });
+      }),
+    ).pipe(Effect.catch(failExtRpcError)),
+  ),
+);
+
+const teamFlowShowCommand = Command.make("show", {
+  id: Argument.String("id"),
+  baseDir: baseDirFlag,
+  json: jsonFlag,
+}).pipe(
+  Command.withDescription("Show a team flow by team id or run id."),
+  Command.withHandler(({ id, baseDir, json }) =>
+    withExtRpc({ baseDir, json }, (client) =>
+      Effect.gen(function* () {
+        const view = (yield* client.call("team.flow.get", { id })) as {
+          readonly teamId: string;
+          readonly status: string;
+          readonly title: string | null;
+          readonly flow: string;
+        };
+        yield* printOutput(() =>
+          json
+            ? JSON.stringify(view, null, 2)
+            : `${view.teamId}  ${view.status}  ${view.title ?? view.flow}`,
+        );
+      }),
+    ).pipe(Effect.catch(failExtRpcError)),
+  ),
+);
+
+const teamFlowFormCommand = Command.make("form", {
   baseDir: baseDirFlag,
   projectDir: projectDirFlag,
-  callerKind: callerKindFlag,
-  callerId: callerIdFlag,
-  roles: rolesFlag,
-  bots: botsFlag,
-  tasks: tasksFlag,
+  task: taskFlag,
+  planner: plannerFlag,
+  builder: builderFlag,
+  reviewer: reviewerFlag,
+  flow: flowFlag,
+  key: keyFlag,
   json: jsonFlag,
 }).pipe(
-  Command.withDescription("Form a one-off team from project role definitions."),
-  Command.withHandler(({ baseDir, projectDir, callerKind, callerId, roles, bots, tasks, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      const threadMembers = splitList(roles).map((roleName) => ({
-        roleName,
-        kind: "thread" as const,
-      }));
-      const botMembers = splitList(bots).map((entry) => {
-        const [roleName, botId] = entry.split(":");
-        return {
-          roleName: (roleName ?? "").trim(),
-          kind: "bot" as const,
-          botId: (botId ?? "").trim(),
-        };
-      });
-      const taskInputs = splitList(tasks).map((title) => ({ title }));
-      let view: Awaited<ReturnType<typeof formTeam>>;
-      try {
-        view = formTeam(stateDir, {
-          callerKind: Option.getOrUndefined(callerKind) ?? "",
-          callerId: Option.getOrUndefined(callerId) ?? "",
-          projectDir: Option.getOrUndefined(projectDir) ?? "",
-          members: [...threadMembers, ...botMembers],
-          tasks: taskInputs,
-        });
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
-      yield* printOutput(() =>
-        json ? JSON.stringify(view, null, 2) : `${view.team.id} ${view.team.status}`,
-      );
-    }),
-  ),
-);
-
-const teamTaskCommand = Command.make("task", {
-  teamId: Argument.String("team-id"),
-  taskId: Argument.String("task-id"),
-  baseDir: baseDirFlag,
-  status: statusFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Move a task board item to a new status."),
-  Command.withHandler(({ teamId, taskId, baseDir, status, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      let task: Awaited<ReturnType<typeof updateTaskStatus>>;
-      try {
-        task = updateTaskStatus(stateDir, teamId, taskId, Option.getOrUndefined(status) ?? "");
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
-      yield* printOutput(() =>
-        json ? JSON.stringify(task, null, 2) : `${task.id} ${task.status}`,
-      );
-    }),
-  ),
-);
-
-const teamReceiptCommand = Command.make("receipt", {
-  teamId: Argument.String("team-id"),
-  memberId: Argument.String("member-id"),
-  baseDir: baseDirFlag,
-  outcome: outcomeFlag,
-  summary: summaryFlag,
-  artifact: artifactFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Record a worker member receipt (success or failure)."),
-  Command.withHandler(({ teamId, memberId, baseDir, outcome, summary, artifact, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      let view: Awaited<ReturnType<typeof submitReceipt>>;
-      try {
-        view = submitReceipt(stateDir, teamId, memberId, {
-          outcome: Option.getOrUndefined(outcome) ?? "",
-          summary: Option.getOrUndefined(summary) ?? "",
-          artifacts: splitList(artifact),
-        });
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
-      yield* printOutput(() =>
-        json ? JSON.stringify(view, null, 2) : `${view.team.id} ${view.team.status}`,
-      );
-    }),
-  ),
-);
-
-const teamEscalateCommand = Command.make("escalate", {
-  teamId: Argument.String("team-id"),
-  baseDir: baseDirFlag,
-  reason: reasonFlag,
-  detail: detailFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Escalate a team back to its caller (failure / timeout / missing receipt)."),
-  Command.withHandler(({ teamId, baseDir, reason, detail, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      let escalation: Awaited<ReturnType<typeof escalateTeam>>;
-      try {
-        escalation = escalateTeam(
-          stateDir,
-          teamId,
-          Option.getOrUndefined(reason) ?? "",
-          Option.getOrUndefined(detail) ?? "",
-        );
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
-      yield* printOutput(() =>
-        json ? JSON.stringify(escalation, null, 2) : `${escalation.id} ${escalation.reason}`,
-      );
-    }),
-  ),
-);
-
-const teamFinishCommand = Command.make("finish", {
-  teamId: Argument.String("team-id"),
-  baseDir: baseDirFlag,
-  status: statusFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Close a temporary team with a terminal status."),
-  Command.withHandler(({ teamId, baseDir, status, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      let team: Awaited<ReturnType<typeof finishTeam>>;
-      try {
-        team = finishTeam(stateDir, teamId, Option.getOrUndefined(status) ?? "");
-      } catch (error) {
-        const message = parseTeamError(error);
-        if (message !== null) return yield* failWith(message);
-        return yield* Effect.fail(error);
-      }
-      yield* printOutput(() =>
-        json ? JSON.stringify(team, null, 2) : `${team.id} ${team.status}`,
-      );
-    }),
-  ),
-);
-
-const teamScanCommand = Command.make("scan", {
-  baseDir: baseDirFlag,
-  timeoutMs: timeoutMsFlag,
-  graceMs: graceMsFlag,
-  json: jsonFlag,
-}).pipe(
-  Command.withDescription("Collect worker receipts and scan for timeout / missing-receipt escalations."),
-  Command.withHandler(({ baseDir, timeoutMs, graceMs, json }) =>
-    Effect.gen(function* () {
-      const stateDir = yield* resolveStateDir(baseDir);
-      collectWorkerReceipts(stateDir);
-      const report = scanTeamTimeouts(stateDir, new Date().toISOString(), {
-        timeoutMs: optionalMs(timeoutMs),
-        graceMs: optionalMs(graceMs),
-      });
-      yield* printOutput(() =>
-        json
-          ? JSON.stringify(report, null, 2)
-          : `escalated=${report.teamsEscalated} failed=${report.membersFailed} escalations=${report.escalations.length}`,
-      );
-    }),
+  Command.withDescription("Start a fixed team flow on the running server."),
+  Command.withHandler(
+    ({ baseDir, projectDir, task, planner, builder, reviewer, flow, key, json }) =>
+      withExtRpc({ baseDir, json }, (client) =>
+        Effect.gen(function* () {
+          const result = (yield* client.call("team.flow.form", {
+            callerKind: "owner",
+            callerId: "cli",
+            projectDir: Option.getOrUndefined(projectDir) ?? "",
+            task: Option.getOrUndefined(task) ?? "",
+            roles: {
+              planner: Option.getOrUndefined(planner) ?? "",
+              builder: Option.getOrUndefined(builder) ?? "",
+              reviewer: Option.getOrUndefined(reviewer) ?? "",
+            },
+            ...(Option.isSome(flow) ? { flow: flow.value } : {}),
+            ...(Option.isSome(key) ? { idempotencyKey: key.value } : {}),
+          })) as {
+            readonly teamId: string;
+            readonly status: string;
+            readonly title: string | null;
+            readonly flow: string;
+          };
+          yield* printOutput(() =>
+            json
+              ? JSON.stringify(result, null, 2)
+              : `${result.teamId}  ${result.status}  ${result.title ?? result.flow}`,
+          );
+        }),
+      ).pipe(Effect.catch(failExtRpcError)),
   ),
 );
 
 const teamCommand = Command.make("team").pipe(
-  Command.withDescription("Manage one-off agent teams formed by the extension layer."),
+  Command.withDescription("Manage team flows on the running server."),
   Command.withSubcommands([
     teamRolesCommand,
-    teamListCommand,
-    teamShowCommand,
-    teamFormCommand,
-    teamTaskCommand,
-    teamReceiptCommand,
-    teamEscalateCommand,
-    teamFinishCommand,
-    teamScanCommand,
+    teamFlowListCommand,
+    teamFlowShowCommand,
+    teamFlowFormCommand,
   ]),
 );
+
 
 const worktreeListCommand = Command.make("list", {
   baseDir: baseDirFlag,
@@ -1134,6 +1083,6 @@ const botCommand = Command.make("bot").pipe(
 );
 
 export const extCommand = Command.make("ext").pipe(
-  Command.withDescription("Manage extension-layer state (worktree entity, bots, approval gate, agent teams)."),
+  Command.withDescription("Manage extension-layer state (worktree entity, bots, approval gate, team flows)."),
   Command.withSubcommands([worktreeCommand, botCommand, teamCommand]),
 );

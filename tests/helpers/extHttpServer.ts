@@ -15,7 +15,6 @@ const BIN_ENTRY = NodePath.join(SERVER_CWD, "src/bin.ts");
 export const BUNDLE_PATH = NodePath.join(SERVER_CWD, "dist", "t3-e2e-bin.mjs");
 
 const READY_TIMEOUT_MS = 240_000;
-const CLI_TIMEOUT_MS = 30_000;
 
 function resolveEsbuildBin(): string {
   const direct = NodePath.join(REPO_ROOT, "node_modules/.bin/esbuild");
@@ -148,11 +147,16 @@ export function issueToken(baseDir: string, scopes: ReadonlyArray<string>): stri
     "--token-only",
     ...scopes.flatMap((scope) => ["--scope", scope] as const),
   ];
-  const run = spawnSync(process.execPath, args, { cwd: SERVER_CWD, encoding: "utf8", timeout: CLI_TIMEOUT_MS });
-  if ((run.status ?? 1) !== 0) {
-    throw new Error(`auth session issue failed (exit ${run.status}): ${(run.stderr ?? "").slice(-500)}`);
+  let lastStatus: number | null = null;
+  let lastError = "";
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const run = spawnSync(process.execPath, args, { cwd: SERVER_CWD, encoding: "utf8", timeout: 120_000 });
+    lastStatus = run.status;
+    lastError = (run.stderr ?? "").slice(-500);
+    if ((run.status ?? 1) === 0) return (run.stdout ?? "").trim();
+    if (attempt < 2) spawnSync("sleep", ["2"]);
   }
-  return (run.stdout ?? "").trim();
+  throw new Error(`auth session issue failed (exit ${lastStatus}): ${lastError}`);
 }
 
 export function removeBaseDir(baseDir: string): void {

@@ -21,7 +21,7 @@ const emptyTransport: ExtTransport = async (method) => {
       return { bots: [] };
     case "bot.approval.list":
       return { approvals: [] };
-    case "team.list":
+    case "team.flow.list":
       return { teams: [] };
     default:
       return null;
@@ -33,7 +33,7 @@ describe("ext 入口 SSR 冒烟", () => {
     const markup = renderToStaticMarkup(<ExtSidebarPanel transport={emptyTransport} />);
     expect(markup).toContain("工作区");
     expect(markup).toContain("Bot");
-    expect(markup).toContain("团队调用");
+    expect(markup).toContain("团队流程");
   });
 
   it("工作区分区外壳渲染并带新建入口", () => {
@@ -48,9 +48,9 @@ describe("ext 入口 SSR 冒烟", () => {
     expect(markup).toContain("审批队列");
   });
 
-  it("团队分区外壳渲染任务板", () => {
+  it("团队分区外壳渲染流程表单", () => {
     const markup = renderToStaticMarkup(<TeamSection transport={emptyTransport} />);
-    expect(markup).toContain("团队调用");
+    expect(markup).toContain("团队流程");
   });
 
   it("thread 双标记渲染", () => {

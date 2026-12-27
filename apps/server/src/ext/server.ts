@@ -70,26 +70,18 @@ import type {
   BotMessageStatus,
 } from "../../../../packages/ext/src/domain/bot.ts";
 import {
-  collectWorkerReceipts,
-  escalateTeam,
-  finishTeam,
-  formTeam,
-  getTeam,
   listRoles,
-  listTeams,
-  submitReceipt,
-  updateTaskStatus,
-  TeamNotFoundError,
+  TeamFlowDisabledError,
+  TeamFlowNotFoundError,
+  TeamFlowNotRegisteredError,
+  TeamFlowStartError,
   TeamRoleNotFoundError,
   TeamRoleValidationError,
   TeamValidationError,
-  type TeamExecutor,
 } from "../../../../packages/ext/src/service/team.ts";
-import { scanTeamTimeouts, startTeamScanLoop } from "../../../../packages/ext/src/service/teamScan.ts";
-import { TeamExecutorError } from "../../../../packages/ext/src/service/teamWorker.ts";
-import { createCoreTeamExecutor } from "./teamCore.ts";
+import { createTeamFlowHost, type TeamFlowHost } from "./teamFlowHost.ts";
 
-type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray";
+type ParamKind = "string" | "boolean" | "stringNull" | "stringArray" | "objectArray" | "stringRecord";
 
 interface ParamSpec {
   readonly kind: ParamKind;
@@ -236,49 +228,22 @@ const METHOD_TABLE: Readonly<Record<string, MethodEntry>> = {
     scope: AuthOrchestrationReadScope,
     params: { projectDir: { kind: "string" } },
   },
-  "team.list": { scope: AuthOrchestrationReadScope, params: {} },
-  "team.get": {
-    scope: AuthOrchestrationReadScope,
-    params: { teamId: { kind: "string" } },
-  },
-  "team.form": {
+  "team.flow.form": {
     scope: AuthOrchestrationOperateScope,
     params: {
       callerKind: { kind: "string" },
       callerId: { kind: "string" },
       projectDir: { kind: "string" },
-      members: { kind: "objectArray" },
-      tasks: { kind: "objectArray", optional: true },
+      task: { kind: "string" },
+      roles: { kind: "stringRecord" },
+      flow: { kind: "string", optional: true },
+      idempotencyKey: { kind: "string", optional: true },
     },
   },
-  "team.updateTask": {
-    scope: AuthOrchestrationOperateScope,
-    params: { teamId: { kind: "string" }, taskId: { kind: "string" }, status: { kind: "string" } },
-  },
-  "team.receipt": {
-    scope: AuthOrchestrationOperateScope,
-    params: {
-      teamId: { kind: "string" },
-      memberId: { kind: "string" },
-      outcome: { kind: "string" },
-      summary: { kind: "string" },
-      artifacts: { kind: "stringArray", optional: true },
-    },
-  },
-  "team.escalate": {
-    scope: AuthOrchestrationOperateScope,
-    params: { teamId: { kind: "string" }, reason: { kind: "string" }, detail: { kind: "string" } },
-  },
-  "team.finish": {
-    scope: AuthOrchestrationOperateScope,
-    params: { teamId: { kind: "string" }, status: { kind: "string" } },
-  },
-  "team.scan": {
-    scope: AuthOrchestrationOperateScope,
-    params: {
-      timeoutMs: { kind: "string", optional: true },
-      graceMs: { kind: "string", optional: true },
-    },
+  "team.flow.list": { scope: AuthOrchestrationReadScope, params: {} },
+  "team.flow.get": {
+    scope: AuthOrchestrationReadScope,
+    params: { id: { kind: "string" } },
   },
 };
 
@@ -314,6 +279,14 @@ function validateParams(
         value.some((entry) => typeof entry !== "object" || entry === null || Array.isArray(entry)))
     ) {
       errors.push(`${key} must be an array of objects`);
+    } else if (
+      spec.kind === "stringRecord" &&
+      (typeof value !== "object" ||
+        value === null ||
+        Array.isArray(value) ||
+        Object.values(value as Record<string, unknown>).some((entry) => typeof entry !== "string"))
+    ) {
+      errors.push(`${key} must be an object of strings`);
     }
   }
   return errors;
@@ -335,22 +308,13 @@ function asStringArray(value: unknown): ReadonlyArray<string> {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
 
-function asObjectArray(value: unknown): ReadonlyArray<Record<string, unknown>> {
-  if (!Array.isArray(value)) return [];
-  return value.filter(
-    (entry): entry is Record<string, unknown> =>
-      typeof entry === "object" && entry !== null && !Array.isArray(entry),
-  );
-}
-
-function parseOptionalMs(value: unknown): number | undefined {
-  if (value === undefined || value === null) return undefined;
-  if (typeof value !== "string") throw new TeamValidationError("timeoutMs/graceMs must be a string");
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed) || parsed < 0) {
-    throw new TeamValidationError("timeoutMs/graceMs must be a non-negative number");
+function asStringRecord(value: unknown): Readonly<Record<string, string>> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return {};
+  const record: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof entry === "string") record[key] = entry;
   }
-  return parsed;
+  return record;
 }
 
 function toBridgeStoredEvent(stored: {
@@ -444,7 +408,7 @@ export async function callService(
   stateDir: string,
   params: Record<string, unknown>,
   bridge: BotCoreBridge | undefined,
-  teamExecutor?: TeamExecutor,
+  teamFlowHost?: TeamFlowHost,
 ): Promise<unknown> {
   switch (method) {
     case "worktree.list":
@@ -612,62 +576,33 @@ export async function callService(
       return withdrawApproval(stateDir, asString(params.id));
     case "team.roles":
       return listRoles(asString(params.projectDir));
-    case "team.list":
-      return { teams: listTeams(stateDir) };
-    case "team.get":
-      return getTeam(stateDir, asString(params.teamId));
-    case "team.form": {
-      const members = asObjectArray(params.members).map((member) => ({
-        roleName: asString(member.roleName),
-        ...(member.kind !== undefined ? { kind: asString(member.kind) } : {}),
-        ...(member.botId !== undefined ? { botId: asStringOrNull(member.botId) } : {}),
-      }));
-      const tasks = asObjectArray(params.tasks).map((task) => ({
-        title: asString(task.title),
-        ...(task.description !== undefined ? { description: asString(task.description) } : {}),
-        ...(task.roleName !== undefined ? { roleName: asString(task.roleName) } : {}),
-      }));
-      return formTeam(
-        stateDir,
-        {
-          callerKind: asString(params.callerKind),
-          callerId: asString(params.callerId),
-          projectDir: asString(params.projectDir),
-          members,
-          ...(params.tasks !== undefined ? { tasks } : {}),
-        },
-        teamExecutor,
-      );
-    }
-    case "team.updateTask":
-      return updateTaskStatus(
-        stateDir,
-        asString(params.teamId),
-        asString(params.taskId),
-        asString(params.status),
-      );
-    case "team.receipt":
-      return submitReceipt(stateDir, asString(params.teamId), asString(params.memberId), {
-        outcome: asString(params.outcome),
-        summary: asString(params.summary),
-        ...(params.artifacts !== undefined
-          ? { artifacts: params.artifacts as ReadonlyArray<string> }
+    case "team.flow.form": {
+      if (teamFlowHost === undefined) {
+        throw new TeamFlowDisabledError("workflows are not available in this runtime");
+      }
+      return teamFlowHost.form({
+        callerKind: asString(params.callerKind),
+        callerId: asString(params.callerId),
+        projectDir: asString(params.projectDir),
+        task: asString(params.task),
+        roles: asStringRecord(params.roles),
+        ...(params.flow !== undefined ? { flow: asString(params.flow) } : {}),
+        ...(params.idempotencyKey !== undefined
+          ? { idempotencyKey: asString(params.idempotencyKey) }
           : {}),
       });
-    case "team.escalate":
-      return escalateTeam(
-        stateDir,
-        asString(params.teamId),
-        asString(params.reason),
-        asString(params.detail),
-      );
-    case "team.finish":
-      return finishTeam(stateDir, asString(params.teamId), asString(params.status));
-    case "team.scan": {
-      const timeoutMs = parseOptionalMs(params.timeoutMs);
-      const graceMs = parseOptionalMs(params.graceMs);
-      collectWorkerReceipts(stateDir);
-      return scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs, graceMs });
+    }
+    case "team.flow.list": {
+      if (teamFlowHost === undefined) {
+        throw new TeamFlowDisabledError("workflows are not available in this runtime");
+      }
+      return { teams: await teamFlowHost.list() };
+    }
+    case "team.flow.get": {
+      if (teamFlowHost === undefined) {
+        throw new TeamFlowDisabledError("workflows are not available in this runtime");
+      }
+      return teamFlowHost.get(asString(params.id));
     }
   }
 }
@@ -676,11 +611,11 @@ function errorResponse(
   status: number,
   code: string,
   message: string,
-): HttpServerResponse.Response {
+): HttpServerResponse.HttpServerResponse {
   return HttpServerResponse.jsonUnsafe({ ok: false, error: { code, message } }, { status });
 }
 
-function mapServiceError(error: unknown): HttpServerResponse.Response {
+function mapServiceError(error: unknown): HttpServerResponse.HttpServerResponse {
   if (error instanceof WorktreeNotFoundError) {
     return errorResponse(404, "worktree_not_found", error.message);
   }
@@ -708,17 +643,23 @@ function mapServiceError(error: unknown): HttpServerResponse.Response {
   if (error instanceof BridgeDispatchError) {
     return errorResponse(502, "bridge_dispatch_failed", error.message);
   }
-  if (error instanceof TeamNotFoundError) {
-    return errorResponse(404, "team_not_found", error.message);
-  }
   if (error instanceof TeamRoleNotFoundError) {
     return errorResponse(404, "team_role_not_found", error.message);
   }
+  if (error instanceof TeamFlowNotFoundError) {
+    return errorResponse(404, "team_flow_not_found", error.message);
+  }
+  if (error instanceof TeamFlowNotRegisteredError) {
+    return errorResponse(404, "team_flow_not_registered", error.message);
+  }
+  if (error instanceof TeamFlowDisabledError) {
+    return errorResponse(400, "workflows_disabled", error.message);
+  }
+  if (error instanceof TeamFlowStartError) {
+    return errorResponse(502, "team_flow_start_failed", error.message);
+  }
   if (error instanceof TeamValidationError || error instanceof TeamRoleValidationError) {
     return errorResponse(400, "invalid_request", error.message);
-  }
-  if (error instanceof TeamExecutorError) {
-    return errorResponse(500, "team_executor_error", error.message);
   }
   return errorResponse(500, "internal_error", "unexpected error");
 }
@@ -799,9 +740,9 @@ const rpcHandler = Effect.gen(function* () {
   const stateDir = config.stateDir;
   const coreContext = yield* Effect.context<never>();
   const bridge = resolveCoreBridge(coreContext);
-  const teamExecutor = createCoreTeamExecutor({ stateDir, context: coreContext });
+  const teamFlowHost = createTeamFlowHost({ stateDir, context: coreContext });
   const settled = yield* Effect.promise(() =>
-    callService(method, stateDir, paramsRecord, bridge, teamExecutor).then(
+    callService(method, stateDir, paramsRecord, bridge, teamFlowHost).then(
       (value) => ({ ok: true as const, value }),
       (error) => ({ ok: false as const, error }),
     ),
@@ -813,45 +754,8 @@ const rpcHandler = Effect.gen(function* () {
   return HttpServerResponse.jsonUnsafe({ ok: true, result }, { status: 200 });
 });
 
-const TEAM_SCAN_INTERVAL_ENV = "T3_TEAM_SCAN_INTERVAL_MS";
-const DEFAULT_TEAM_SCAN_INTERVAL_MS = 60_000;
-
-function resolveTeamScanIntervalMs(): number {
-  const raw = process.env[TEAM_SCAN_INTERVAL_ENV];
-  if (raw === undefined || raw.trim() === "") return DEFAULT_TEAM_SCAN_INTERVAL_MS;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_TEAM_SCAN_INTERVAL_MS;
-}
-
-/**
- * 周期扫描挂接：与 ext 路由层同生命周期。layer 释放 / 作用域结束时 stop，
- * 不让真实 setInterval 挂住进程；间隔可经环境变量注入（测试传短间隔），默认 60s。
- */
-const teamScanLoopLayer = Layer.effectDiscard(
-  Effect.gen(function* () {
-    const config = yield* ServerConfig.ServerConfig;
-    yield* Effect.acquireRelease(
-      Effect.sync(() =>
-        startTeamScanLoop({
-          stateDir: config.stateDir,
-          intervalMs: resolveTeamScanIntervalMs(),
-          onError: (error) => {
-            void Effect.runPromise(
-              Effect.logWarning("team scan loop iteration failed", { error }),
-            );
-          },
-        }),
-      ),
-      (handle) => Effect.sync(() => handle.stop()),
-    );
-  }),
-);
-
 export const extRpcRouteLayer = HttpRouter.add(
   "POST",
   "/ext/rpc",
   rpcHandler,
-).pipe(
-  Layer.provide(ServerHttp.layerApiBodyLimit),
-  Layer.merge(teamScanLoopLayer),
-);
+).pipe(Layer.provide(ServerHttp.layerApiBodyLimit));

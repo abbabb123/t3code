@@ -1,36 +1,36 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  escalateTeam,
-  finishTeam,
-  formTeam,
-  getTeam,
+  parseRoleMarkdown,
+  snapshotRole,
+  deriveTeamFlowStatus,
+  projectTeamFlowView,
+  summarizeTeamFlow,
+  type TeamFlowIndex,
+  type TeamFlowRunDetail,
+} from "../domain/team.ts";
+import { openExtStore } from "../store/sqlite.ts";
+import {
+  getTeamFlowRecord,
   listRoles,
-  listTeams,
-  readRole,
-  submitReceipt,
-  updateTaskStatus,
-  TeamNotFoundError,
+  listTeamFlowRecords,
+  prepareTeamFlowStart,
+  recordTeamFlowRun,
+  type PreparedTeamFlowStart,
   TeamRoleNotFoundError,
   TeamRoleValidationError,
   TeamValidationError,
-  collectWorkerReceipts,
-  type TeamExecutor,
 } from "./team.ts";
-import { createSubprocessWorkerExecutor, TeamExecutorError } from "./teamWorker.ts";
-import { scanTeamTimeouts, startTeamScanLoop } from "./teamScan.ts";
-import { openExtStore } from "../store/sqlite.ts";
 
 function makeStateDir(): string {
-  return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-service-"));
+  return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-flow-state-"));
 }
 
 function makeProjectDir(): string {
-  return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-project-"));
+  return NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-flow-project-"));
 }
 
 function writeRole(projectDir: string, name: string, raw: string): void {
@@ -39,553 +39,512 @@ function writeRole(projectDir: string, name: string, raw: string): void {
   NodeFS.writeFileSync(NodePath.join(dir, `${name}.md`), raw, "utf8");
 }
 
-const REVIEWER_MD = `---
-name: reviewer
-description: 审查代码改动
-prompt: 你是代码审查员，只给意见。
-tools: [read, grep, search]
-model: claude-haiku
-permissionMode: read
+const PLANNER_MD = `---
+name: planner
+description: 规划方案
+prompt: 你是规划师。
+tools: [read, grep]
+runtimeMode: approval-required
+interactionMode: plan
+modelInstance: local
+model: deepseek-chat
+modelOptions: [{"id":"reasoningEffort","value":"high"}]
 ---
-补充：关注错误处理边界。
+补充：先出规格再动手。
 `;
 
 const BUILDER_MD = `---
 name: builder
 description: 实现改动
-prompt: 你是实现工程师。
-tools: [read, write, edit]
-permissionMode: write
+prompt: 你是工程师。
+tools: [read, write]
+runtimeMode: auto
 ---
 `;
 
-const BAD_MD = `---
-name: bad
-description: 缺 prompt
+const REVIEWER_MD = `---
+name: reviewer
+description: 审查改动
+prompt: 你是审查员。
+tools: [read, grep]
+runtimeMode: auto-accept-edits
+---
+`;
+
+const LEGACY_MD = `---
+name: legacy
+description: 旧角色
+prompt: 旧提示。
 tools: [read]
 permissionMode: read
 ---
 `;
 
-describe("team-service", () => {
-  it("listRoles parses valid definitions and collects invalid files", () => {
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "reviewer", REVIEWER_MD);
-    writeRole(projectDir, "builder", BUILDER_MD);
-    writeRole(projectDir, "bad", BAD_MD);
+const BAD_PROMPT_MD = `---
+name: bad
+description: 缺 prompt
+tools: [read]
+runtimeMode: auto
+---
+`;
 
-    const { roles, errors } = listRoles(projectDir);
-    expect(roles.map((role) => role.name).sort()).toEqual(["builder", "reviewer"]);
-    const reviewer = roles.find((role) => role.name === "reviewer");
-    expect(reviewer?.tools).toEqual(["read", "grep", "search"]);
-    expect(reviewer?.model).toEqual("claude-haiku");
-    expect(reviewer?.permissionMode).toEqual("read");
-    expect(reviewer?.prompt).toContain("补充：关注错误处理边界");
-    const builder = roles.find((role) => role.name === "builder");
-    expect(builder?.model).toBeNull();
-    expect(errors).toHaveLength(1);
-    expect(errors[0]?.file).toEqual("bad.md");
+describe("parseRoleMarkdown", () => {
+  it("parses new fields and appends body to prompt", () => {
+    const role = parseRoleMarkdown("roles/planner.md", PLANNER_MD);
+    expect(role.name).toEqual("planner");
+    expect(role.description).toEqual("规划方案");
+    expect(role.prompt).toEqual("你是规划师。\n\n补充：先出规格再动手。");
+    expect(role.tools).toEqual(["read", "grep"]);
+    expect(role.runtimeMode).toEqual("approval-required");
+    expect(role.interactionMode).toEqual("plan");
+    expect(role.model).toEqual({
+      instanceId: "local",
+      model: "deepseek-chat",
+      options: [{ id: "reasoningEffort", value: "high" }],
+    });
+    expect(role.sourcePath).toEqual("roles/planner.md");
   });
 
-  it("readRole resolves a role, throws not-found for missing file and validation for invalid frontmatter", () => {
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "reviewer", REVIEWER_MD);
-    writeRole(projectDir, "bad", BAD_MD);
-
-    const role = readRole(projectDir, "reviewer");
-    expect(role.description).toEqual("审查代码改动");
-    expect(() => readRole(projectDir, "missing")).toThrow(TeamRoleNotFoundError);
-    expect(() => readRole(projectDir, "bad")).toThrow(TeamRoleValidationError);
+  it("defaults interactionMode and null model when absent", () => {
+    const role = parseRoleMarkdown("roles/builder.md", BUILDER_MD);
+    expect(role.interactionMode).toEqual("default");
+    expect(role.model).toBeNull();
+    expect(role.runtimeMode).toEqual("auto");
   });
 
-  it("formTeam creates an active team with pending members and one todo task per member", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "reviewer", REVIEWER_MD);
-    writeRole(projectDir, "builder", BUILDER_MD);
+  it("errors when runtimeMode is missing or invalid, naming the field and allowed values", () => {
+    expect(() => parseRoleMarkdown("roles/legacy.md", LEGACY_MD)).toThrow(/runtimeMode/);
+    expect(() => parseRoleMarkdown("roles/legacy.md", LEGACY_MD)).toThrow(
+      /full-access, auto, auto-accept-edits, approval-required/,
+    );
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/weird.md",
+        "---\nname: weird\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: maybe\n---\n",
+      ),
+    ).toThrow(/runtimeMode/);
+  });
 
-    const view = formTeam(stateDir, {
+  it("requires name, description, prompt and a non-empty tools list", () => {
+    expect(() => parseRoleMarkdown("roles/bad.md", BAD_PROMPT_MD)).toThrow("prompt");
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/no-tools.md",
+        "---\nname: no-tools\ndescription: x\nprompt: x\nruntimeMode: auto\n---\n",
+      ),
+    ).toThrow("tools");
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/empty-tools.md",
+        "---\nname: empty-tools\ndescription: x\nprompt: x\ntools: []\nruntimeMode: auto\n---\n",
+      ),
+    ).toThrow("tools");
+  });
+
+  it("requires modelInstance and model to be given together", () => {
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/one-model.md",
+        "---\nname: one-model\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelInstance: local\n---\n",
+      ),
+    ).toThrow(/modelInstance/);
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/one-model.md",
+        "---\nname: one-model\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodel: deepseek-chat\n---\n",
+      ),
+    ).toThrow(/model/);
+  });
+
+  it("rejects modelOptions without model, bad JSON, and malformed items", () => {
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/opts-no-model.md",
+        "---\nname: opts-no-model\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelOptions: [{\"id\":\"a\",\"value\":\"b\"}]\n---\n",
+      ),
+    ).toThrow("modelOptions");
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/opts-bad-json.md",
+        "---\nname: opts-bad-json\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelInstance: local\nmodel: m\nmodelOptions: not-json\n---\n",
+      ),
+    ).toThrow("modelOptions");
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/opts-bad-item.md",
+        "---\nname: opts-bad-item\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\nmodelInstance: local\nmodel: m\nmodelOptions: [{\"id\":\"a\"}]\n---\n",
+      ),
+    ).toThrow("modelOptions");
+  });
+
+  it("rejects an invalid interactionMode", () => {
+    expect(() =>
+      parseRoleMarkdown(
+        "roles/im.md",
+        "---\nname: im\ndescription: x\nprompt: x\ntools: [read]\nruntimeMode: auto\ninteractionMode: edit\n---\n",
+      ),
+    ).toThrow("interactionMode");
+  });
+
+  it("snapshotRole keeps only snapshot fields", () => {
+    const role = parseRoleMarkdown("roles/planner.md", PLANNER_MD);
+    const snapshot = snapshotRole(role);
+    expect(snapshot).toEqual({
+      name: "planner",
+      prompt: role.prompt,
+      tools: ["read", "grep"],
+      runtimeMode: "approval-required",
+      interactionMode: "plan",
+      model: role.model,
+    });
+  });
+});
+
+describe("deriveTeamFlowStatus", () => {
+  const cases: ReadonlyArray<readonly [string, number, string]> = [
+    ["running", 0, "active"],
+    ["running", 4, "active"],
+    ["waiting", 1, "waiting_approval"],
+    ["waiting", 3, "waiting_approval"],
+    ["waiting", 0, "active"],
+    ["paused", 2, "escalated"],
+    ["completed", 0, "completed"],
+    ["stopped", 0, "stopped"],
+    ["skipped", 0, "skipped"],
+    ["cancelled", 0, "cancelled"],
+    ["unknown-status", 0, "unknown"],
+    ["", 0, "unknown"],
+  ];
+
+  for (const [runStatus, openQuestions, expected] of cases) {
+    it(`maps ${runStatus} (openQuestions=${openQuestions}) → ${expected}`, () => {
+      expect(deriveTeamFlowStatus(runStatus, openQuestions)).toEqual(expected);
+    });
+  }
+});
+
+describe("projections", () => {
+  const index: TeamFlowIndex = {
+    teamId: "tm_abc12345",
+    runId: "run-1",
+    flow: "feature-dev",
+    projectDir: "/repo",
+    callerKind: "owner",
+    callerId: "web",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  };
+
+  const detail: TeamFlowRunDetail = {
+    status: "waiting",
+    title: "实现登录",
+    detail: null,
+    result: null,
+    startedAt: "2026-01-01T00:01:00.000Z",
+    endedAt: null,
+    steps: [
+      {
+        name: "plan",
+        kind: "agent",
+        status: "done",
+        attempts: 1,
+        detail: null,
+        threadId: "thread-1",
+        startedAt: "2026-01-01T00:01:00.000Z",
+        endedAt: "2026-01-01T00:02:00.000Z",
+      },
+    ],
+    questions: [{ name: "release", title: "审查已完成，是否继续？", kind: "team-gate", choices: ["继续", "暂停"], askedAt: "2026-01-01T00:03:00.000Z" }],
+  };
+
+  it("projectTeamFlowView derives status from questions and passes through detail", () => {
+    const view = projectTeamFlowView(index, detail);
+    expect(view.status).toEqual("waiting_approval");
+    expect(view.title).toEqual("实现登录");
+    expect(view.detail).toBeNull();
+    expect(view.startedAt).toEqual("2026-01-01T00:01:00.000Z");
+    expect(view.endedAt).toBeNull();
+    expect(view.result).toBeNull();
+    expect(view.steps).toHaveLength(1);
+    expect(view.questions).toHaveLength(1);
+    expect(view.runId).toEqual("run-1");
+  });
+
+  it("summarizeTeamFlow returns unknown/nulls when run is missing", () => {
+    const summary = summarizeTeamFlow(index, undefined, 0);
+    expect(summary.status).toEqual("unknown");
+    expect(summary.title).toBeNull();
+    expect(summary.detail).toBeNull();
+    expect(summary.startedAt).toBeNull();
+    expect(summary.endedAt).toBeNull();
+  });
+
+  it("summarizeTeamFlow maps waiting with zero open questions to active", () => {
+    const summary = summarizeTeamFlow(index, { ...detail, questions: [] }, 0);
+    expect(summary.status).toEqual("active");
+    expect(summary.title).toEqual("实现登录");
+  });
+});
+
+describe("prepareTeamFlowStart", () => {
+  function makeRoles(projectDir: string): { readonly planner: string; readonly builder: string; readonly reviewer: string } {
+    writeRole(projectDir, "planner", PLANNER_MD);
+    writeRole(projectDir, "builder", BUILDER_MD);
+    writeRole(projectDir, "reviewer", REVIEWER_MD);
+    return { planner: "planner", builder: "builder", reviewer: "reviewer" };
+  }
+
+  it("prepares payload with three snapshots and default idempotency key", () => {
+    const projectDir = makeProjectDir();
+    const roles = makeRoles(projectDir);
+
+    const prepared = prepareTeamFlowStart({
       callerKind: "owner",
-      callerId: "owner-1",
+      callerId: "web",
       projectDir,
-      members: [{ roleName: "reviewer" }, { roleName: "builder" }],
+      task: "实现登录",
+      roles,
     });
 
-    expect(view.team.status).toEqual("active");
-    expect(view.team.callerKind).toEqual("owner");
-    expect(view.team.callerId).toEqual("owner-1");
-    expect(view.members).toHaveLength(2);
-    expect(view.members.every((member) => member.status === "pending")).toBe(true);
-    expect(view.tasks).toHaveLength(2);
-    expect(view.tasks.every((task) => task.status === "todo")).toBe(true);
-    expect(view.escalations).toHaveLength(0);
-    expect(listTeams(stateDir)).toHaveLength(1);
+    expect(prepared.flow).toEqual("feature-dev");
+    expect(prepared.workflow).toEqual("team-feature-dev");
+    expect(prepared.teamId).toMatch(/^tm_[0-9a-f]{8}$/);
+    expect(prepared.payload.teamId).toEqual(prepared.teamId);
+    expect(prepared.payload.projectDir).toEqual(NodePath.resolve(projectDir));
+    expect(prepared.payload.task).toEqual("实现登录");
+    expect(prepared.payload.roles.planner.name).toEqual("planner");
+    expect(prepared.payload.roles.planner.runtimeMode).toEqual("approval-required");
+    expect(prepared.payload.roles.planner.interactionMode).toEqual("plan");
+    expect(prepared.payload.roles.builder.model).toBeNull();
+    expect(prepared.payload.roles.reviewer.runtimeMode).toEqual("auto-accept-edits");
+    expect(prepared.idempotencyKey).toEqual(`team-flow:${prepared.teamId}`);
+    expect(() => new Date(prepared.createdAt).toISOString()).not.toThrow();
   });
 
-  it("formTeam rejects bad caller kind, empty caller id, unknown role, and bot member without botId", () => {
-    const stateDir = makeStateDir();
+  it("uses a trimmed provided idempotency key", () => {
     const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
+    const roles = makeRoles(projectDir);
+    const prepared = prepareTeamFlowStart({
+      callerKind: "bot",
+      callerId: "bot-1",
+      projectDir,
+      task: "改文案",
+      roles,
+      idempotencyKey: "  custom-key ",
+    });
+    expect(prepared.idempotencyKey).toEqual("custom-key");
+  });
 
+  it("rejects an unknown flow", () => {
+    const projectDir = makeProjectDir();
+    const roles = makeRoles(projectDir);
     expect(() =>
-      formTeam(stateDir, {
-        callerKind: "nobody",
+      prepareTeamFlowStart({ flow: "nope", callerKind: "owner", callerId: "x", projectDir, task: "t", roles }),
+    ).toThrow(/unknown team flow "nope" \(available: feature-dev\)/);
+  });
+
+  it("rejects bad callerKind, empty callerId, empty projectDir and empty task", () => {
+    const projectDir = makeProjectDir();
+    const roles = makeRoles(projectDir);
+    expect(() =>
+      prepareTeamFlowStart({ callerKind: "nobody", callerId: "x", projectDir, task: "t", roles }),
+    ).toThrow(TeamValidationError);
+    expect(() =>
+      prepareTeamFlowStart({ callerKind: "owner", callerId: "  ", projectDir, task: "t", roles }),
+    ).toThrow(TeamValidationError);
+    expect(() =>
+      prepareTeamFlowStart({ callerKind: "owner", callerId: "x", projectDir: "   ", task: "t", roles }),
+    ).toThrow(TeamValidationError);
+    expect(() =>
+      prepareTeamFlowStart({ callerKind: "owner", callerId: "x", projectDir, task: "   ", roles }),
+    ).toThrow(TeamValidationError);
+  });
+
+  it("rejects missing, empty and extra role slots", () => {
+    const projectDir = makeProjectDir();
+    makeRoles(projectDir);
+    expect(() =>
+      prepareTeamFlowStart({
+        callerKind: "owner",
         callerId: "x",
         projectDir,
-        members: [{ roleName: "builder" }],
+        task: "t",
+        roles: { planner: "planner", builder: "builder" },
+      }),
+    ).toThrow("roles.reviewer is required");
+    expect(() =>
+      prepareTeamFlowStart({
+        callerKind: "owner",
+        callerId: "x",
+        projectDir,
+        task: "t",
+        roles: { planner: "planner", builder: "builder", reviewer: "  " },
+      }),
+    ).toThrow("roles.reviewer is required");
+    expect(() =>
+      prepareTeamFlowStart({
+        callerKind: "owner",
+        callerId: "x",
+        projectDir,
+        task: "t",
+        roles: { planner: "planner", builder: "builder", reviewer: "reviewer", ghost: "x" },
+      }),
+    ).toThrow(TeamValidationError);
+  });
+
+  it("rejects a role name that looks like a path", () => {
+    const projectDir = makeProjectDir();
+    makeRoles(projectDir);
+    expect(() =>
+      prepareTeamFlowStart({
+        callerKind: "owner",
+        callerId: "x",
+        projectDir,
+        task: "t",
+        roles: { planner: "../evil", builder: "builder", reviewer: "reviewer" },
       }),
     ).toThrow(TeamValidationError);
     expect(() =>
-      formTeam(stateDir, {
-        callerKind: "owner",
-        callerId: "   ",
-        projectDir,
-        members: [{ roleName: "builder" }],
-      }),
-    ).toThrow(TeamValidationError);
-    expect(() =>
-      formTeam(stateDir, {
+      prepareTeamFlowStart({
         callerKind: "owner",
         callerId: "x",
         projectDir,
-        members: [{ roleName: "ghost" }],
+        task: "t",
+        roles: { planner: "a/b", builder: "builder", reviewer: "reviewer" },
+      }),
+    ).toThrow(TeamValidationError);
+  });
+
+  it("throws TeamRoleNotFoundError when the role file is missing", () => {
+    const projectDir = makeProjectDir();
+    makeRoles(projectDir);
+    expect(() =>
+      prepareTeamFlowStart({
+        callerKind: "owner",
+        callerId: "x",
+        projectDir,
+        task: "t",
+        roles: { planner: "ghost", builder: "builder", reviewer: "reviewer" },
       }),
     ).toThrow(TeamRoleNotFoundError);
+  });
+
+  it("wraps a parse failure as TeamRoleValidationError with the role name prefixed", () => {
+    const projectDir = makeProjectDir();
+    makeRoles(projectDir);
+    writeRole(projectDir, "bad", BAD_PROMPT_MD);
     expect(() =>
-      formTeam(stateDir, {
-        callerKind: "bot",
-        callerId: "bot-1",
-        projectDir,
-        members: [{ roleName: "builder", kind: "bot" }],
-      }),
-    ).toThrow(TeamValidationError);
-    expect(listTeams(stateDir)).toHaveLength(0);
-  });
-
-  it("a success receipt closes the member and its task, team stays active", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "thread",
-      callerId: "thread-9",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-    const task = view.tasks[0] as NonNullable<typeof view.tasks[number]>;
-
-    const receiptView = submitReceipt(stateDir, view.team.id, member.id, {
-      outcome: "success",
-      summary: "改动已完成",
-      artifacts: ["build/artifact.txt"],
-    });
-
-    const doneMember = receiptView.members[0];
-    expect(doneMember?.status).toEqual("done");
-    expect(doneMember?.receipt?.outcome).toEqual("success");
-    expect(doneMember?.receipt?.artifacts).toEqual(["build/artifact.txt"]);
-    const doneTask = receiptView.tasks.find((entry) => entry.id === task.id);
-    expect(doneTask?.status).toEqual("done");
-    expect(doneTask?.receiptSummary).toEqual("改动已完成");
-    expect(receiptView.team.status).toEqual("active");
-    expect(receiptView.escalations).toHaveLength(0);
-  });
-
-  it("a failure receipt fails the member and task, records an escalation and escalates the team", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-
-    const receiptView = submitReceipt(stateDir, view.team.id, member.id, {
-      outcome: "failure",
-      summary: "构建失败",
-    });
-
-    expect(receiptView.members[0]?.status).toEqual("failed");
-    expect(receiptView.tasks[0]?.status).toEqual("failed");
-    expect(receiptView.team.status).toEqual("escalated");
-    expect(receiptView.escalations).toHaveLength(1);
-    expect(receiptView.escalations[0]?.reason).toEqual("member_failed");
-    expect(receiptView.escalations[0]?.memberId).toEqual(member.id);
-  });
-
-  it("updateTaskStatus follows the todo → in_progress → done machine and rejects terminal transitions", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    const task = view.tasks[0] as NonNullable<typeof view.tasks[number]>;
-
-    const started = updateTaskStatus(stateDir, view.team.id, task.id, "in_progress");
-    expect(started.status).toEqual("in_progress");
-    const done = updateTaskStatus(stateDir, view.team.id, task.id, "done");
-    expect(done.status).toEqual("done");
-    expect(() => updateTaskStatus(stateDir, view.team.id, task.id, "todo")).toThrow(
-      TeamValidationError,
-    );
-  });
-
-  it("escalateTeam records a timeout escalation and marks the team escalated", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-
-    const escalation = escalateTeam(stateDir, view.team.id, "timeout", "成员超过时限未回执");
-    expect(escalation.reason).toEqual("timeout");
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.team.status).toEqual("escalated");
-    expect(after.escalations).toHaveLength(1);
-  });
-
-  it("finishTeam stamps a terminal status and rejects a second finish", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-
-    const finished = finishTeam(stateDir, view.team.id, "degraded");
-    expect(finished.status).toEqual("degraded");
-    expect(finished.finishedAt).not.toBeNull();
-    expect(() => finishTeam(stateDir, view.team.id, "completed")).toThrow(TeamValidationError);
-  });
-
-  it("getTeam throws TeamNotFoundError for an unknown team id", () => {
-    const stateDir = makeStateDir();
-    expect(() => getTeam(stateDir, "tm_unknown")).toThrow(TeamNotFoundError);
-  });
-
-  it("an injected executor runs a real local script and stores its external ref", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const artifactDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-art-"));
-    const executor: TeamExecutor = {
-      dispatch(input) {
-        const artifactPath = NodePath.join(artifactDir, `${input.memberId}.json`);
-        const run = spawnSync(
-          process.execPath,
-          ["-e", `require('node:fs').writeFileSync(process.argv[1], JSON.stringify({memberId: process.argv[2]}))`, artifactPath, input.memberId],
-          { encoding: "utf8" },
-        );
-        if ((run.status ?? 1) !== 0) throw new Error(run.stderr ?? "executor failed");
-        return { externalRef: artifactPath };
-      },
-    };
-
-    const view = formTeam(
-      stateDir,
-      {
+      prepareTeamFlowStart({
         callerKind: "owner",
-        callerId: "owner-1",
+        callerId: "x",
         projectDir,
-        members: [{ roleName: "builder" }],
-      },
-      executor,
-    );
+        task: "t",
+        roles: { planner: "bad", builder: "builder", reviewer: "reviewer" },
+      }),
+    ).toThrow(/role "bad":/);
+    expect(() =>
+      prepareTeamFlowStart({
+        callerKind: "owner",
+        callerId: "x",
+        projectDir,
+        task: "t",
+        roles: { planner: "bad", builder: "builder", reviewer: "reviewer" },
+      }),
+    ).toThrow(TeamRoleValidationError);
+  });
+});
 
-    const member = view.members[0];
-    expect(member?.externalRef).toContain(".json");
-    expect(NodeFS.existsSync(member?.externalRef ?? "")).toBe(true);
+describe("record / list / get", () => {
+  function preparedLike(overrides: Partial<PreparedTeamFlowStart>): PreparedTeamFlowStart {
+    return {
+      teamId: "tm_test0001",
+      flow: "feature-dev",
+      workflow: "team-feature-dev",
+      projectDir: "/repo",
+      callerKind: "owner",
+      callerId: "web",
+      createdAt: "2026-01-01T00:00:00.000Z",
+      idempotencyKey: "team-flow:tm_test0001",
+      payload: {
+        teamId: "tm_test0001",
+        projectDir: "/repo",
+        task: "t",
+        roles: {
+          planner: { name: "planner", prompt: "p", tools: [], runtimeMode: "auto", interactionMode: "default", model: null },
+          builder: { name: "builder", prompt: "b", tools: [], runtimeMode: "auto", interactionMode: "default", model: null },
+          reviewer: { name: "reviewer", prompt: "r", tools: [], runtimeMode: "auto", interactionMode: "default", model: null },
+        },
+      },
+      ...overrides,
+    };
+  }
+
+  it("reuses the existing row on the same runId and does not duplicate it", () => {
+    const stateDir = makeStateDir();
+    const prepared = preparedLike({});
+    const first = recordTeamFlowRun(stateDir, prepared, "run-1");
+    const second = recordTeamFlowRun(stateDir, prepared, "run-1");
+    expect(second.teamId).toEqual(first.teamId);
+    expect(listTeamFlowRecords(stateDir)).toHaveLength(1);
   });
 
-  it("creates the four team tables alongside the shared ext tables", () => {
+  it("lists records by createdAt DESC and resolves by teamId or runId", () => {
+    const stateDir = makeStateDir();
+    recordTeamFlowRun(
+      stateDir,
+      preparedLike({ teamId: "tm_old0001", createdAt: "2026-01-01T00:00:00.000Z", payload: { ...preparedLike({}).payload, teamId: "tm_old0001" } }),
+      "run-old",
+    );
+    recordTeamFlowRun(
+      stateDir,
+      preparedLike({ teamId: "tm_new0002", createdAt: "2026-01-02T00:00:00.000Z", payload: { ...preparedLike({}).payload, teamId: "tm_new0002" } }),
+      "run-new",
+    );
+
+    const list = listTeamFlowRecords(stateDir);
+    expect(list.map((entry) => entry.teamId)).toEqual(["tm_new0002", "tm_old0001"]);
+
+    expect(getTeamFlowRecord(stateDir, "tm_new0002")?.runId).toEqual("run-new");
+    expect(getTeamFlowRecord(stateDir, "run-old")?.teamId).toEqual("tm_old0001");
+    expect(getTeamFlowRecord(stateDir, "tm_missing")).toBeUndefined();
+  });
+});
+
+describe("listRoles", () => {
+  it("returns empty when projectDir is blank or the roles directory does not exist", () => {
+    expect(listRoles("   ")).toEqual({ roles: [], errors: [] });
+    expect(listRoles(makeProjectDir())).toEqual({ roles: [], errors: [] });
+  });
+
+  it("sorts valid roles by name and collects broken files into errors", () => {
+    const projectDir = makeProjectDir();
+    writeRole(projectDir, "reviewer", REVIEWER_MD);
+    writeRole(projectDir, "builder", BUILDER_MD);
+    writeRole(projectDir, "legacy", LEGACY_MD);
+
+    const { roles, errors } = listRoles(projectDir);
+    expect(roles.map((role) => role.name)).toEqual(["builder", "reviewer"]);
+    expect(errors).toHaveLength(1);
+    expect(errors[0]?.file).toEqual("legacy.md");
+    expect(errors[0]?.message).toContain("runtimeMode");
+  });
+});
+
+describe("schema", () => {
+  it("creates only ext_team_flow and no old team tables", () => {
     const stateDir = makeStateDir();
     const store = openExtStore(stateDir);
     try {
       const tables = store.db
         .prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
         .all() as unknown as ReadonlyArray<{ readonly name: string }>;
-      expect(tables.map((table) => table.name)).toEqual([
-        "ext_bot",
-        "ext_bot_approval",
-        "ext_bot_message",
-        "ext_team",
-        "ext_team_escalation",
-        "ext_team_member",
-        "ext_team_task",
-        "ext_worktree",
-      ]);
+      const names = tables.map((table) => table.name);
+      expect(names).toContain("ext_team_flow");
+      expect(names).not.toContain("ext_team");
+      expect(names).not.toContain("ext_team_member");
+      expect(names).not.toContain("ext_team_task");
+      expect(names).not.toContain("ext_team_escalation");
     } finally {
       store.close();
     }
-  });
-
-  it("keeps team state isolated per stateDir", () => {
-    const firstDir = makeStateDir();
-    const secondDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-
-    formTeam(firstDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    expect(listTeams(firstDir)).toHaveLength(1);
-    expect(listTeams(secondDir)).toHaveLength(0);
-  });
-
-  it("a finished team rejects any further receipt and keeps the member untouched", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    finishTeam(stateDir, view.team.id, "completed");
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-
-    expect(() =>
-      submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "改动完成" }),
-    ).toThrow(TeamValidationError);
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.members[0]?.status).toEqual("pending");
-    expect(after.members[0]?.receipt).toBeNull();
-  });
-
-  it("an escalated team rejects a second receipt", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-
-    submitReceipt(stateDir, view.team.id, member.id, { outcome: "failure", summary: "构建失败" });
-    expect(() =>
-      submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "又好了" }),
-    ).toThrow(TeamValidationError);
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.team.status).toEqual("escalated");
-    expect(after.members[0]?.status).toEqual("failed");
-  });
-
-  it("an explicit task with no matching member stays unassigned and is not closed by a member receipt", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    writeRole(projectDir, "reviewer", REVIEWER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-      tasks: [{ title: "review the diff", roleName: "reviewer" }],
-    });
-    const task = view.tasks[0] as NonNullable<typeof view.tasks[number]>;
-    expect(task.assigneeMemberId).toBeNull();
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-
-    submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "实现完成" });
-    const after = getTeam(stateDir, view.team.id);
-    const openTask = after.tasks[0] as NonNullable<typeof after.tasks[number]>;
-    expect(openTask.assigneeMemberId).toBeNull();
-    expect(openTask.status).toEqual("todo");
-  });
-
-  it("scan fails an undispatched timed-out member with a timeout escalation, idempotent on the second pass", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-
-    const report = scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs: 0, graceMs: 0 });
-    expect(report.membersFailed).toEqual(1);
-    expect(report.escalations).toHaveLength(1);
-    expect(report.escalations[0]?.reason).toEqual("timeout");
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.team.status).toEqual("escalated");
-    expect(after.members[0]?.status).toEqual("failed");
-
-    const second = scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs: 0, graceMs: 0 });
-    expect(second.escalations).toHaveLength(0);
-    expect(second.membersFailed).toEqual(0);
-  });
-
-  it("scan records missing_receipt for a dispatched member without an on-disk receipt", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const executor: TeamExecutor = {
-      dispatch: () => ({ externalRef: "thread://member-1" }),
-    };
-    const view = formTeam(
-      stateDir,
-      {
-        callerKind: "owner",
-        callerId: "owner-1",
-        projectDir,
-        members: [{ roleName: "builder" }],
-      },
-      executor,
-    );
-    expect(view.members[0]?.externalRef).toEqual("thread://member-1");
-
-    const report = scanTeamTimeouts(stateDir, new Date().toISOString(), { timeoutMs: 0, graceMs: 0 });
-    expect(report.escalations).toHaveLength(1);
-    expect(report.escalations[0]?.reason).toEqual("missing_receipt");
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.team.status).toEqual("escalated");
-    expect(after.members[0]?.status).toEqual("failed");
-  });
-
-  it("rejects invalid receipt outcome, empty summary, invalid escalation reason and finish status", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-
-    expect(() =>
-      submitReceipt(stateDir, view.team.id, member.id, { outcome: "maybe", summary: "x" }),
-    ).toThrow(TeamValidationError);
-    expect(() =>
-      submitReceipt(stateDir, view.team.id, member.id, { outcome: "success", summary: "   " }),
-    ).toThrow(TeamValidationError);
-    expect(() => escalateTeam(stateDir, view.team.id, "nope", "x")).toThrow(TeamValidationError);
-    expect(() => finishTeam(stateDir, view.team.id, "pending")).toThrow(TeamValidationError);
-  });
-
-  it("the subprocess executor runs a real local command and ingests its on-disk receipt", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const artifactDir = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-team-art-"));
-    const marker = NodePath.join(artifactDir, "marker.txt");
-    const executor = createSubprocessWorkerExecutor({
-      stateDir,
-      argv: [
-        process.execPath,
-        "-e",
-        `const fs=require('node:fs'); fs.writeFileSync(process.argv[1], 'ok'); console.log('ok')`,
-        marker,
-      ],
-    });
-
-    const view = formTeam(
-      stateDir,
-      {
-        callerKind: "owner",
-        callerId: "owner-1",
-        projectDir,
-        members: [{ roleName: "builder" }],
-      },
-      executor,
-    );
-    const member = view.members[0] as NonNullable<typeof view.members[number]>;
-    expect(member.externalRef).toContain(".json");
-    expect(NodeFS.existsSync(marker)).toBe(true);
-
-    const collected = collectWorkerReceipts(stateDir);
-    expect(collected.ingested).toEqual(1);
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.members[0]?.status).toEqual("done");
-    expect(after.members[0]?.receipt?.summary).toEqual("ok");
-  });
-
-  it("an executor dispatch failure propagates as TeamExecutorError without persisting a team", () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const executor: TeamExecutor = {
-      dispatch() {
-        throw new TeamExecutorError("worker spawn failed: boom");
-      },
-    };
-
-    expect(() =>
-      formTeam(
-        stateDir,
-        {
-          callerKind: "owner",
-          callerId: "owner-1",
-          projectDir,
-          members: [{ roleName: "builder" }],
-        },
-        executor,
-      ),
-    ).toThrow(TeamExecutorError);
-    expect(listTeams(stateDir)).toHaveLength(0);
-  });
-
-  it("the scan loop fires a real timed scan and escalates a timed-out team", async () => {
-    const stateDir = makeStateDir();
-    const projectDir = makeProjectDir();
-    writeRole(projectDir, "builder", BUILDER_MD);
-    const view = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-1",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-
-    const errors: unknown[] = [];
-    const handle = startTeamScanLoop({
-      stateDir,
-      intervalMs: 40,
-      timeoutMs: 0,
-      graceMs: 0,
-      onError: (error) => errors.push(error),
-    });
-    await new Promise((resolve) => setTimeout(resolve, 160));
-
-    const after = getTeam(stateDir, view.team.id);
-    expect(after.team.status).toEqual("escalated");
-    expect(after.escalations.length).toBeGreaterThan(0);
-    handle.stop();
-    expect(handle.isStopped()).toBe(true);
-    const second = formTeam(stateDir, {
-      callerKind: "owner",
-      callerId: "owner-2",
-      projectDir,
-      members: [{ roleName: "builder" }],
-    });
-    await new Promise((resolve) => setTimeout(resolve, 120));
-    const afterStop = getTeam(stateDir, second.team.id);
-    expect(afterStop.team.status).toEqual("active");
-    expect(afterStop.escalations).toHaveLength(0);
-    expect(errors).toEqual([]);
   });
 });

@@ -65,74 +65,86 @@ export interface ExtApprovalRecord {
   readonly decidedAt: string | null;
 }
 
-export interface ExtRoleDefinition {
+/** 团队流程槽位：固定顺序，与服务端 TEAM_FLOW_SLOTS 对齐。 */
+export type ExtTeamFlowSlot = "planner" | "builder" | "reviewer";
+
+export interface ExtTeamRoleModelOption {
+  readonly id: string;
+  readonly value: string;
+}
+
+export interface ExtTeamRoleModelSpec {
+  readonly instanceId: string;
+  readonly model: string;
+  readonly options?: ReadonlyArray<ExtTeamRoleModelOption>;
+}
+
+/** 角色定义（来自项目 `.t3/team/roles/*.md` 的解析结果镜像）。 */
+export interface ExtTeamRole {
   readonly name: string;
   readonly description: string;
   readonly prompt: string;
   readonly tools: ReadonlyArray<string>;
-  readonly model: string | null;
-  readonly permissionMode: string;
+  readonly model: ExtTeamRoleModelSpec | null;
+  readonly runtimeMode: string;
+  readonly interactionMode: string;
   readonly sourcePath: string;
 }
 
-export interface ExtRoleLoadError {
+export interface ExtTeamRoleLoadError {
   readonly file: string;
   readonly message: string;
 }
 
-export type ExtTeamCallerKind = "owner" | "bot" | "thread";
-export type ExtTeamStatus = "active" | "completed" | "degraded" | "escalated";
-export type ExtMemberStatus = "pending" | "in_progress" | "done" | "failed";
+/** 团队流程展示状态（服务端 deriveTeamFlowStatus 的投影）。 */
+export type ExtTeamFlowStatus =
+  | "active"
+  | "waiting_approval"
+  | "escalated"
+  | "completed"
+  | "stopped"
+  | "skipped"
+  | "cancelled"
+  | "unknown";
 
-export interface ExtTeamReceipt {
-  readonly outcome: "success" | "failure";
-  readonly summary: string;
-  readonly artifacts: ReadonlyArray<string>;
-  readonly reportedAt: string;
+export interface ExtTeamFlowStep {
+  readonly name: string;
+  readonly kind: string;
+  readonly status: string;
+  readonly attempts: number;
+  readonly detail: string | null;
+  readonly threadId: string | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
 }
 
-export interface ExtTeamMember {
-  readonly id: string;
+export interface ExtTeamFlowQuestion {
+  readonly name: string;
+  readonly title: string | null;
+  readonly kind: string | null;
+  readonly choices: ReadonlyArray<string>;
+  readonly askedAt: string;
+}
+
+/** 流程列表条目（team.flow.list 返回的 summary 镜像）。 */
+export interface ExtTeamFlowSummary {
   readonly teamId: string;
-  readonly roleName: string;
-  readonly kind: "thread" | "bot";
-  readonly botId: string | null;
-  readonly externalRef: string | null;
-  readonly status: ExtMemberStatus;
-  readonly receipt: ExtTeamReceipt | null;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-export interface ExtTeamCall {
-  readonly id: string;
-  readonly callerKind: ExtTeamCallerKind;
-  readonly callerId: string;
+  readonly runId: string;
+  readonly flow: string;
   readonly projectDir: string;
-  readonly status: ExtTeamStatus;
-  readonly note: string | null;
+  readonly callerKind: string;
+  readonly callerId: string;
   readonly createdAt: string;
-  readonly finishedAt: string | null;
+  readonly status: ExtTeamFlowStatus;
+  readonly title: string | null;
+  readonly detail: string | null;
+  readonly startedAt: string | null;
+  readonly endedAt: string | null;
 }
 
-export interface ExtTeamTask {
-  readonly id: string;
-  readonly teamId: string;
-  readonly title: string;
-  readonly description: string;
-  readonly roleName: string;
-  readonly assigneeMemberId: string | null;
-  readonly status: "todo" | "in_progress" | "done" | "failed";
-  readonly receiptSummary: string | null;
-  readonly receiptArtifacts: ReadonlyArray<string>;
-  readonly receiptAt: string | null;
-  readonly createdAt: string;
-  readonly updatedAt: string;
-}
-
-export interface ExtTeamView {
-  readonly team: ExtTeamCall;
-  readonly members: ReadonlyArray<ExtTeamMember>;
-  readonly tasks: ReadonlyArray<ExtTeamTask>;
-  readonly escalations: ReadonlyArray<unknown>;
+/** 流程完整视图（team.flow.get / team.flow.form 返回的 view 镜像）。 */
+export interface ExtTeamFlowView extends ExtTeamFlowSummary {
+  readonly result: unknown;
+  readonly steps: ReadonlyArray<ExtTeamFlowStep>;
+  readonly questions: ReadonlyArray<ExtTeamFlowQuestion>;
 }
