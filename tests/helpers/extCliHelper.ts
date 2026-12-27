@@ -3,7 +3,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { spawnSync } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 
 import { nodeTypeScriptLoaderArgs } from "./extHttpServer.ts";
@@ -38,7 +38,7 @@ export function protectionManifest(baseDir: string): string {
 
 /** 跑一条 `t3 ext worktree <args...>`，真实子进程；stderr 隔离不混入断言。 */
 export function runExtWorktree(args: ReadonlyArray<string>, baseDir: string): ExtCliResult {
-  const proc = spawnSync(
+  const proc = NodeChildProcess.spawnSync(
     process.execPath,
     [...nodeTypeScriptLoaderArgs(), binEntry, "ext", "worktree", ...args, "--base-dir", baseDir],
     { cwd: serverCwd, encoding: "utf8", input: undefined, timeout: 30_000 },
@@ -52,7 +52,7 @@ export function runExtWorktree(args: ReadonlyArray<string>, baseDir: string): Ex
 
 /** 跑一条 `t3 ext bot <args...>`，真实子进程；stderr 隔离不混入断言。 */
 export function runExtBot(args: ReadonlyArray<string>, baseDir: string): ExtCliResult {
-  const proc = spawnSync(
+  const proc = NodeChildProcess.spawnSync(
     process.execPath,
     [...nodeTypeScriptLoaderArgs(), binEntry, "ext", "bot", ...args, "--base-dir", baseDir],
     { cwd: serverCwd, encoding: "utf8", input: undefined, timeout: 30_000 },

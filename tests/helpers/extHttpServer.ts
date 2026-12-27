@@ -1,17 +1,30 @@
 // L4 真进程 HTTP 辅助：把真实入口打包后拉起独立 Node 子进程 `serve`，
 // 经真实监听端口走 POST /ext/rpc；token 由真实 CLI 子进程签发，与服务共享同一临时 base-dir。
 // 不导入仓库业务模块、不 mock 自身代码；子进程与临时目录/产物在测试结束后清理。
+import * as NodeAsyncHooks from "node:async_hooks";
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
-import * as Net from "node:net";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { spawn, spawnSync, type ChildProcess } from "node:child_process";
+import * as NodeChildProcess from "node:child_process";
 import * as NodeURL from "node:url";
 
 const here = NodePath.dirname(NodeURL.fileURLToPath(import.meta.url));
 export const REPO_ROOT = NodePath.resolve(here, "..", "..");
 export const SERVER_CWD = NodePath.join(REPO_ROOT, "apps/server");
 const BIN_ENTRY = NodePath.join(SERVER_CWD, "src/bin.ts");
+const bundleStore = new NodeAsyncHooks.AsyncLocalStorage<string>();
+let lastBundlePath: string | undefined;
+
+function currentBundlePath(): string {
+  return (
+    bundleStore.getStore() ??
+    lastBundlePath ??
+    NodePath.join(SERVER_CWD, "dist", `t3-e2e-bin-${process.pid}.mjs`)
+  );
+}
+
 export const BUNDLE_PATH = NodePath.join(SERVER_CWD, "dist", `t3-e2e-bin-${process.pid}.mjs`);
 
 const READY_TIMEOUT_MS = 240_000;
@@ -37,9 +50,15 @@ function resolveEsbuildBin(): string {
 
 /** 打包真实入口到仓库内 dist；外部包保持 external，运行时从 apps/server/node_modules 解析。 */
 export function bundleEntry(): string {
-  NodeFS.mkdirSync(NodePath.dirname(BUNDLE_PATH), { recursive: true });
+  // Unique per call so parallel e2e files in one worker cannot delete each other's bundle.
+  const bundlePath = NodePath.join(
+    SERVER_CWD,
+    "dist",
+    `t3-e2e-bin-${process.pid}-${NodeCrypto.randomUUID()}.mjs`,
+  );
+  NodeFS.mkdirSync(NodePath.dirname(bundlePath), { recursive: true });
   const esbuild = resolveEsbuildBin();
-  const run = spawnSync(
+  const run = NodeChildProcess.spawnSync(
     esbuild,
     [
       BIN_ENTRY,
@@ -48,7 +67,7 @@ export function bundleEntry(): string {
       "--format=esm",
       "--packages=external",
       "--target=node22",
-      `--outfile=${BUNDLE_PATH}`,
+      `--outfile=${bundlePath}`,
     ],
     { cwd: REPO_ROOT, encoding: "utf8", timeout: 120_000 },
   );
@@ -57,21 +76,23 @@ export function bundleEntry(): string {
       `esbuild bundle failed (exit ${run.status}): ${(run.stderr ?? "").slice(-500)}`,
     );
   }
-  return BUNDLE_PATH;
+  lastBundlePath = bundlePath;
+  bundleStore.enterWith(bundlePath);
+  return bundlePath;
 }
 
 function freePort(): Promise<number> {
   return new Promise((resolve) => {
-    const s = Net.createServer();
+    const s = NodeNet.createServer();
     s.listen(0, "127.0.0.1", () => {
-      const port = (s.address() as Net.AddressInfo).port;
+      const port = (s.address() as NodeNet.AddressInfo).port;
       s.close(() => resolve(port));
     });
   });
 }
 
 export interface LiveServer {
-  readonly proc: ChildProcess;
+  readonly proc: NodeChildProcess.ChildProcess;
   readonly baseUrl: string;
   readonly baseDir: string;
   readonly port: number;
@@ -96,10 +117,11 @@ export async function startServe(
   options?: { readonly devUrl?: string; readonly env?: NodeJS.ProcessEnv },
 ): Promise<LiveServer> {
   const port = await freePort();
-  const proc = spawn(
+  const bundlePath = currentBundlePath();
+  const proc = NodeChildProcess.spawn(
     process.execPath,
     [
-      BUNDLE_PATH,
+      bundlePath,
       "serve",
       "--host",
       "127.0.0.1",
@@ -148,7 +170,11 @@ export async function startServe(
             }
             const timer = setTimeout(() => {
               proc.kill("SIGKILL");
-              resolve();
+              const killTimer = setTimeout(resolve, 2_000);
+              proc.once("exit", () => {
+                clearTimeout(killTimer);
+                resolve();
+              });
             }, 5_000);
             proc.once("exit", () => {
               clearTimeout(timer);
@@ -185,7 +211,7 @@ export function issueToken(baseDir: string, scopes: ReadonlyArray<string>): stri
   let lastStatus: number | null = null;
   let lastError = "";
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    const run = spawnSync(process.execPath, args, {
+    const run = NodeChildProcess.spawnSync(process.execPath, args, {
       cwd: SERVER_CWD,
       encoding: "utf8",
       timeout: 120_000,
@@ -193,7 +219,7 @@ export function issueToken(baseDir: string, scopes: ReadonlyArray<string>): stri
     lastStatus = run.status;
     lastError = (run.stderr ?? "").slice(-500);
     if ((run.status ?? 1) === 0) return (run.stdout ?? "").trim();
-    if (attempt < 2) spawnSync("sleep", ["2"]);
+    if (attempt < 2) NodeChildProcess.spawnSync("sleep", ["2"]);
   }
   throw new Error(`auth session issue failed (exit ${lastStatus}): ${lastError}`);
 }
@@ -204,7 +230,9 @@ export function removeBaseDir(baseDir: string): void {
 
 /** 清理打包产物；测试结束必须调用。 */
 export function removeBundle(): void {
-  NodeFS.rmSync(BUNDLE_PATH, { force: true });
+  const bundlePath = currentBundlePath();
+  NodeFS.rmSync(bundlePath, { force: true });
+  if (lastBundlePath === bundlePath) lastBundlePath = undefined;
 }
 
 /** 通过真实 CLI 子进程对运行中的 serve 执行命令（走 MCP/HTTP，不直接改库）。 */
@@ -213,7 +241,7 @@ export function runCli(
   args: ReadonlyArray<string>,
   options?: { readonly env?: NodeJS.ProcessEnv; readonly allowExit?: ReadonlyArray<number> },
 ): { readonly status: number; readonly stdout: string; readonly stderr: string } {
-  const run = spawnSync(
+  const run = NodeChildProcess.spawnSync(
     process.execPath,
     [...nodeTypeScriptLoaderArgs(), BIN_ENTRY, ...args, "--base-dir", baseDir],
     {

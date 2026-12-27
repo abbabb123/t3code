@@ -94,6 +94,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk/sdk-tools";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the SDK takes a Node ChildProcess for the CLI.
 import * as NodeChildProcess from "node:child_process";
+import * as NodeModule from "node:module";
 import * as NodeUtil from "node:util";
 import { parseCliArgs } from "@t3tools/shared/cliArgs";
 import { fromLenientJson } from "@t3tools/shared/schemaJson";
@@ -636,6 +637,25 @@ function parseMarkedMacOsPsPids(psEnvOutput: string, marker: string): ReadonlySe
   );
 }
 
+// SIP hides the environment of Apple platform binaries, so `ps -E` cannot see a detached
+// `/bin/sleep` job's marker. Session ids stay readable through getsid.
+let macGetsid: ((pid: number) => number) | undefined;
+function readMacSessionIdSync(pid: number): number | undefined {
+  try {
+    if (macGetsid === undefined) {
+      const require = NodeModule.createRequire(import.meta.url);
+      const koffi = require("koffi") as {
+        load: (path: string) => { func: (signature: string) => (pid: number) => number };
+      };
+      macGetsid = koffi.load("/usr/lib/libSystem.B.dylib").func("int getsid(int)");
+    }
+    const sessionId = macGetsid(pid);
+    return Number.isInteger(sessionId) && sessionId >= 0 ? sessionId : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function parsePsExecutablePaths(psCommOutput: string): ReadonlyMap<number, string> {
   const executables = new Map<number, string>();
   for (const line of psCommOutput.split("\n")) {
@@ -670,11 +690,14 @@ export function selectMarkedMacOsDescendants(
   psEnvOutput: string,
   marker: string,
   readExecutables: (pids: ReadonlyArray<number>) => Effect.Effect<string>,
+  extraPids: ReadonlySet<number> = new Set(),
 ): Effect.Effect<ReadonlyArray<ClaudeProcessRow>> {
   const marked = parseMarkedMacOsPsPids(psEnvOutput, marker);
   const byPid = new Map(rows.map((row) => [row.pid, row] as const));
   const candidates = rows.flatMap((row) =>
-    marked.has(row.pid) ? [{ row, root: findProcessRootInTable(row, byPid) }] : [],
+    marked.has(row.pid) || extraPids.has(row.pid)
+      ? [{ row, root: findProcessRootInTable(row, byPid) }]
+      : [],
   );
   const launchdRoots = new Set(
     candidates.flatMap(({ root }) => (root.ppid === 1 ? [root.pid] : [])),
@@ -1703,8 +1726,21 @@ export const makeClaudeQueryRunner = (
         ),
       );
     };
+    const readMacSessionIds = (pids: ReadonlyArray<number>) =>
+      Effect.sync(() => {
+        const sessions = new Map<number, number>();
+        for (const pid of pids) {
+          const sessionId = readMacSessionIdSync(pid);
+          if (sessionId !== undefined) sessions.set(pid, sessionId);
+        }
+        return sessions;
+      });
     /** Which rows still carry `marker` (`NAME=value`) in their launch environment. */
-    const withMarker = (rows: ReadonlyArray<ClaudeProcessRow>, marker: string) => {
+    const withMarker = (
+      rows: ReadonlyArray<ClaudeProcessRow>,
+      marker: string,
+      cliSession: number | undefined,
+    ) => {
       if (rows.length === 0) return Effect.succeed([]);
       if (platform === "linux") {
         return Effect.forEach(
@@ -1718,16 +1754,37 @@ export const makeClaudeQueryRunner = (
         ).pipe(Effect.map((marked) => marked.flat()));
       }
       // macOS `ps -E` appends each process's launch environment to its argv with spaces.
-      return processRunner
-        .run({
-          command: "ps",
-          args: ["-E", "-ww", "-o", "pid=,command=", "-p", rows.map((row) => row.pid).join(",")],
-          timeout: "5 seconds",
-          maxOutputBytes: 8 * 1024 * 1024,
-        })
-        .pipe(
-          Effect.flatMap((result) =>
-            selectMarkedMacOsDescendants(rows, result.stdout, marker, (pids) =>
+      // Session matching covers platform binaries whose environment SIP hides.
+      return Effect.all([
+        processRunner
+          .run({
+            command: "ps",
+            args: ["-E", "-ww", "-o", "pid=,command=", "-p", rows.map((row) => row.pid).join(",")],
+            timeout: "5 seconds",
+            maxOutputBytes: 8 * 1024 * 1024,
+          })
+          .pipe(
+            Effect.map((result) => result.stdout),
+            Effect.orElseSucceed(() => ""),
+          ),
+        cliSession === undefined
+          ? Effect.succeed(new Set<number>())
+          : readMacSessionIds(rows.map((row) => row.pid)).pipe(
+              Effect.map((sessions) => {
+                const matched = new Set<number>();
+                for (const row of rows) {
+                  if (sessions.get(row.pid) === cliSession) matched.add(row.pid);
+                }
+                return matched;
+              }),
+            ),
+      ]).pipe(
+        Effect.flatMap(([psEnvOutput, sessionPids]) =>
+          selectMarkedMacOsDescendants(
+            rows,
+            psEnvOutput,
+            marker,
+            (pids) =>
               processRunner
                 .run({
                   command: "ps",
@@ -1739,13 +1796,15 @@ export const makeClaudeQueryRunner = (
                   Effect.map((comm) => comm.stdout),
                   Effect.orElseSucceed(() => ""),
                 ),
-            ),
+            sessionPids,
           ),
-          Effect.orElseSucceed(() => []),
-        );
+        ),
+        Effect.orElseSucceed(() => []),
+      );
     };
     const trackDescendants = (cliPid: number, marker: string) => {
       const tracker = descendantPoll.track(cliPid);
+      const cliSession = platform === "darwin" ? readMacSessionIdSync(cliPid) : undefined;
       const work = () => {
         tracker.work();
         startPolling();
@@ -1756,7 +1815,7 @@ export const makeClaudeQueryRunner = (
       const stop = tracker.leftovers.pipe(
         Effect.flatMap(({ tracked, startedSince }) => {
           for (const row of tracked) killClaudeDescendant(row);
-          return withMarker(startedSince, marker);
+          return withMarker(startedSince, marker, cliSession);
         }),
         Effect.map((rows) => {
           for (const row of rows) killClaudeDescendant(row);

@@ -167,7 +167,7 @@ it.each(["app"])(
     const root = NodeFS.realpathSync(
       NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-cache-engine-")),
     );
-    const env = {
+    const env: NodeJS.ProcessEnv = {
       ...process.env,
       NODE_DEBUG_NATIVE: "COMPILE_CACHE",
     };
